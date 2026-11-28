@@ -56,7 +56,7 @@ class ImpedanceIVUMeasAllBumpsParams(_BumpParams):
 
 
 class ImpedanceIVUMeasAllBumps(_Bump):
-    """Measure and analyze one complete IVU bump scan at one gap."""
+    """Acquire IVU bump scans and analyze one complete scan at one gap."""
 
     DEVICES = _IVUDevices
 
@@ -64,11 +64,14 @@ class ImpedanceIVUMeasAllBumps(_Bump):
     _BUMP_ATOL = 0.05  # [mm]
 
     def __init__(self, ivu_name, isonline=True):
-        """Initialize one complete IVU bump-scan measurement.
+        """Initialize an IVU bump-scan measurement object.
+
+        The online object can acquire and save scans at several IVU gaps.
+        The analysis pipeline operates on one loaded scan performed at one
+        fixed gap.
 
         Args:
-            ivu_name (str): IVU device name. Use "ivu18_08" or
-                "ivu18_14".
+            ivu_name (str): IVU device name.
             isonline (bool): Whether to create and use online devices.
         """
         super().__init__(
@@ -199,45 +202,42 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         bbbv.bunch_clean.state = False
         return True
 
-    def loop_over_gaps(
-        self, gaps, fname_fmt=None, ivu_name='ivu18_08', timeout_move_gap=30
-    ):  # Since 'ivu_name' is now defined in the constructor, it is no longer
-        # necessary as an argument here nor in _loop_over_gaps_thread()
+    def loop_over_gaps(self, gaps, fname_fmt=None, timeout_move_gap=30):
         """Make measurements for several IVU gaps.
+
+        Each gap measurement results in an independent measurement file.
 
         Args:
             gaps (list|numpy.ndarray, (N, )): gaps for which measurements will
                 be made.
-            fname_fmt (str, optional): String format for the file name. Should
-                be a callable that accepts two strings, the `ivu_name` and a
-                string representation of the gap, as arguments and returns a
-                string. Defaults to `None`. A value of `None` means
-                    :func:`'{:s}_gap_{:s}.pickle'.format`.
-            ivu_name (str, optional): Name of the IVU. Defaults to 'ivu18_08'.
+            fname_fmt (callable, optional): String format for the file name.
+                Should be a callable that accepts two strings as arguments,
+                the `ivu_name` and a string representation of the gap, and
+                returns a string. Defaults to `None`. A value of `None` means
+                :func:`'{:s}_gap_{:s}.pickle'.format`.
             timeout_move_gap (float, optional): Timeout for waiting for the
                 IVU to reach the desired gap. Defaults to 30 seconds.
+
+        Raises:
+            TypeError: If 'fname_fmt' is not callable.
+            RuntimeError: If another gap scan is already in progress.
         """
         fname_fmt = fname_fmt or '{:s}_gap_{:s}.pickle'.format
         if not callable(fname_fmt):
             raise TypeError('`fname_fmt` is not callable.')
-        if ivu_name not in self.ivu_imp_meas.devices:
-            raise ValueError(
-                "Invalid IVU name. Valid names: 'ivu18_08', 'ivu18_14'."
-            )
+
         if self._thread_loop is None or not self._thread_loop.is_alive():
             self._thread_loop = _Thread(
                 target=self._loop_over_gaps_thread,
-                args=(gaps, fname_fmt, ivu_name, timeout_move_gap),
+                args=(gaps, fname_fmt, timeout_move_gap),
                 daemon=True,
             )
             self._thread_loop.start()
         else:
             raise RuntimeError('A measurement is already in progress.')
 
-    def _loop_over_gaps_thread(
-        self, gaps, fname_fmt, ivu_name, timeout_move_gap
-    ):
-        ivu = self.ivu_imp_meas.devices[ivu_name]
+    def _loop_over_gaps_thread(self, gaps, fname_fmt, timeout_move_gap):
+        ivu = self.ivu_imp_meas.devices[self.ivu_name]
         sofb = self.devices['sofb']
         for i, gap in enumerate(gaps):
             print('#' * 70)
@@ -265,7 +265,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     break
             print('    Done! Saving file ...')
             gap_stg = f'{gap:.3f}'.replace('.', 'p')
-            self.save_data(fname_fmt(ivu_name, gap_stg), overwrite=True)
+            self.save_data(fname_fmt(self.ivu_name, gap_stg), overwrite=True)
             print('#' * 70)
 
     # ---------------------- auxiliary methods ----------------------
@@ -399,12 +399,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
                 # Currents are stored in mA. The factor 1e6 converts
                 # I/f_rev to nanocoulombs.
-                b1_charge = (
-                    1e6 * data_acq['b1_curr'] / _SI_REV_FREQ
-                )
-                b2_charge = (
-                    1e6 * data_acq['b2_curr'] / _SI_REV_FREQ
-                )
+                b1_charge = 1e6 * data_acq['b1_curr'] / _SI_REV_FREQ
+                b2_charge = 1e6 * data_acq['b2_curr'] / _SI_REV_FREQ
 
                 data_acq['b1_charge'] = float(b1_charge)
                 data_acq['b2_charge'] = float(b2_charge)
@@ -1310,11 +1306,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         # SI_BEAM_ENERGY is given in GeV. The factor 1e9 converts
         # E/e from GeV to volts, while 1e-6 accounts for the slope units.
-        voltage_conversion = (
-            1e-6
-            * 1e9
-            * _SI_BEAM_ENERGY
-        )
+        voltage_conversion = 1e-6 * 1e9 * _SI_BEAM_ENERGY
 
         kperp = voltage_conversion * slope
         kperp_err_formal = voltage_conversion * slope_err_formal
@@ -1356,18 +1348,18 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         }
 
     def analyze(self, plane='y'):
-        """Run the complete analysis of the loaded bump scan.
+        """Run the complete analysis of one loaded bump scan.
 
-        The analysis is performed once for the requested transverse plane.
-        Use 'both' to analyze the horizontal and vertical planes in the
-        same call. The default is the vertical plane.
-
-        Raw turn-by-turn arrays are discarded only after all requested
-        statistics and fits have been calculated successfully.
+        The analysis is performed for the requested transverse plane(s). Raw
+        turn-by-turn arrays are discarded after all requested statistics and
+        fit results have been calculated. Consequently, the analysis can be
+        performed only once, meaning any desired planes must be selected in
+        this initial call.
 
         Args:
-            plane (str): Transverse plane to analyze. Use "x", "y", or
-                "both". Defaults to "y".
+            plane (str): Transverse plane to analyze. Options are "x", "y", or
+                "both". Use "both" to analyze the horizontal and vertical
+                planes in the same call. Defaults to "y".
 
         Raises:
             ValueError: If the transverse-plane option is invalid.
@@ -1468,7 +1460,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             acquisitions = self.data[bump_index]['data']
             acquisition_indices = _np.arange(len(acquisitions))
 
-            label = rf'$y_0$ = {self.y0[bump_index]:.2f} mm'
+            label = rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
 
             color = None
 
@@ -1608,7 +1600,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         ax.set_title(
             f'{plane_name} orbit difference by acquisition\n'
             f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
-            rf'$y_0$ = {self.y0[bump_index]:.2f} mm'
+            rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
         )
 
         ax.set_xlabel('BPM longitudinal position [m]')
@@ -1721,7 +1713,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     else:
                         error_plot = _np.sqrt(orbit_error**2 + error_ref**2)
 
-            label = rf'$y_0$ = {self.y0[bump_index]:.2f} mm'
+            label = rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
 
             if error is None:
                 ax.plot(
@@ -1759,7 +1751,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             title = (
                 f'{plane_name} reference-subtracted orbit difference\n'
                 f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
-                rf'$y_{{0,\mathrm{{ref}}}}$ = '
+                rf'$y_{{\mathrm{{bump}},\mathrm{{ref}}}}$ = '
                 f'{self.y0[ref_index]:.2f} mm'
             )
 
@@ -1866,19 +1858,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             label=r'Fit uncertainty ($1\sigma$)',
         )
 
-        # The constrained relative kicks must have zero mean.
-        theta_mean = _np.mean(theta)
-
         ax.axhline(
-            theta_mean,
+            0,
             color='black',
             linestyle='--',
             linewidth=1.0,
-            label=(
-                rf'Mean kick: '
-                rf'$\overline{{\theta}}={theta_mean:.2e}$ '
-                r'$\mu$rad/nC'
-            ),
         )
 
         plane_name = {'x': 'Horizontal', 'y': 'Vertical'}[plane]
@@ -1890,7 +1874,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             rf'$\pm${global_fit["kperp_err"]:.2f} V/(pC m)'
         )
 
-        ax.set_xlabel(r'Measured bump $y_0$ [mm]')
+        ax.set_xlabel(r'Measured bump $y_{{\mathrm{{bump}}}}$ [mm]')
 
         ax.set_ylabel(
             rf'Relative $\hat{{\theta}}_{plane}$ '
@@ -2080,8 +2064,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         ax.set_title(
             f'{plane_name} measured and fitted orbit difference\n'
             f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
-            rf'$y_0$ = {self.y0[bump_index]:.2f} mm, '
-            rf'$y_{{0,\mathrm{{ref}}}}$ = '
+            rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm, '
+            rf'$y_{{\mathrm{{bump}},\mathrm{{ref}}}}$ = '
             f'{self.y0[ref_index]:.2f} mm'
         )
 
@@ -2515,8 +2499,8 @@ class ImpedanceIVUMultiGapAnalysis:
         """Initialize a multi-gap IVU analysis.
 
         Args:
-            ivu_name (str): IVU device name. Use "ivu18_08" or
-                "ivu18_14".
+            ivu_name (str): IVU device name. Use one of the values defined
+                in ``DEVICES``.
         """
         if ivu_name not in self.DEVICES.ALL:
             raise ValueError(
@@ -2794,7 +2778,8 @@ class ImpedanceIVUMultiGapAnalysis:
             plane (str): Transverse plane, either "x" or "y".
             show_references (bool): Whether to display all stored reference
                 datasets.
-            show_fit (bool): Whether to display the stored inverse-cubic gap fit.
+            show_fit (bool): Whether to display the stored inverse-cubic gap
+            fit.
             ax (matplotlib.axes.Axes, optional): Axes in which to draw.
                 If None, create a new figure and axes.
 
@@ -2861,10 +2846,10 @@ class ImpedanceIVUMultiGapAnalysis:
                 kperp_fit,
                 '-',
                 linewidth=1.8,
-                label=(r'Fit: $c + A/g^3$'),
+                label=(r'Fit: $offset + A/gap^3$'),
             )
 
-        ax.set_title(f'Transverse kick factor versus gap\n{self.ivu_name}')
+        ax.set_title(f'Transverse kick factor versus gap ({self.ivu_name})')
 
         ax.set_xlabel('IVU gap [mm]')
         ax.set_ylabel(r'$k_{⟂}$ [V/(pC m)]')
