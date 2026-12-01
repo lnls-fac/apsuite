@@ -2691,7 +2691,7 @@ class ImpedanceIVUMultiGapAnalysis:
 
         results = _pd.DataFrame(rows)
 
-        return results.sort_values('gap [mm]', ignore_index=True)
+        return results.sort_values('gap [mm]')
 
     def add_reference_results(self, label, gaps, kperp):
         """Add theoretical or numerical kick-factor results.
