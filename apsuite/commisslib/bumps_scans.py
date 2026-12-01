@@ -361,7 +361,7 @@ class BumpScan(_BaseClass):
             if self.params.sofb_closed_loop:
                 _time.sleep(1 / sofb.loop_freq * 1.1)
             else:
-                sofb.correct_orbit_manually(nr_iters=1, residue=bump_residue)
+                sofb.correct_orbit_manually(nr_iters=1, residue=0.0)
                 sofb.wait_buffer()
             rms_residue = self._get_orbrms(idcs_bpm)
 
