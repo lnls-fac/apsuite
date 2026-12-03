@@ -348,7 +348,9 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if target is None:
             return self.analysis['info'].get('subsec', self.params.subsec)
         if target.lower().startswith('ivu'):
-            return f'{target}, gap = {self.get_measured_ivu_gap():.2f} mm'
+            return (
+                f'{target.upper()}, gap = {self.get_measured_ivu_gap():.2f} mm'
+            )
         return target
 
     def _organize_bump_data(self):
@@ -2898,7 +2900,9 @@ class ImpedanceIVUMultiGapAnalysis:
                 label=(r'Fit: $offset + A/gap^3$'),
             )
 
-        ax.set_title(f'Transverse kick factor versus gap ({self.ivu_name})')
+        ax.set_title(
+            f'Transverse kick factor versus gap ({self.ivu_name.upper()})'
+        )
 
         ax.set_xlabel('IVU gap [mm]')
         ax.set_ylabel(r'$k_{⟂}$ [V/(pC m)]')
