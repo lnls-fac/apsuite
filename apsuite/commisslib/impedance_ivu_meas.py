@@ -56,23 +56,24 @@ class ImpedanceIVUMeasAllBumpsParams(_BumpParams):
 
 
 class ImpedanceIVUMeasAllBumps(_Bump):
-    """Acquire IVU bump scans and analyze one complete scan at one gap."""
+    """Acquire and analyze a complete straight-section bump scan."""
 
     DEVICES = _IVUDevices
 
-    _GAP_ATOL = 1e-3  # [mm]
     _BUMP_ATOL = 0.05  # [mm]
 
-    def __init__(self, ivu_name, isonline=True):
-        """Initialize an IVU bump-scan measurement object.
+    def __init__(self, *, isonline=True, analysis_target_name=None):
+        """Initialize a straight-section bump-scan measurement object.
 
-        The online object can acquire and save scans at several IVU gaps.
-        The analysis pipeline operates on one loaded scan performed at one
-        fixed gap.
+        The subsection in the scan parameters defines the bump and model
+        response. The optional analysis target identifies plots and results.
 
         Args:
-            ivu_name (str): IVU device name.
             isonline (bool): Whether to create and use online devices.
+            analysis_target_name (str, optional): Name used to identify the
+                scan in plots and summaries. If None, the subsection identifies
+                the scan. Use 'IVU18' or the installed IVU name (e.g.
+                'ivu18_08') to include the measured gap.
         """
         super().__init__(
             meas_func=self._do_meas,
@@ -86,67 +87,48 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         self._thread_loop = None
         self._stop_loop = False
 
-        # Measurement identity.
-        self.ivu_name = None
-        self.gap = None
-        self.source_file = None
+        self._reset_analysis(analysis_target_name)
 
-        self.set_ivu_name(ivu_name)
+    @property
+    def analysis_target_name(self):
+        """Optional name used to identify the scan in plots and summaries."""
+        return self.analysis['info']['target_device_name']
 
-        # Bump-scan information.
-        self.bump_settings = None
-        self.y0 = None
-        self.bump_info = None
-        self.delta_charge = None
+    @analysis_target_name.setter
+    def analysis_target_name(self, name):
+        self.analysis['info']['target_device_name'] = name
 
-        # Common scan dimensions.
-        self.n_bumps = None
-        self.n_acquisitions = None
-        self.n_bpms = None
-        self.n_turns = None
-
-        # Common BPM metadata.
-        self.bpm_indices = None
-        self.bpm_names = None
-        self.spos_bpms = None
-
-        # Orbit statistics.
-        self.acquisition_orbit_stats = {'x': None, 'y': None}
-        self.orbit_stats = {'x': None, 'y': None}
-
-        # IVU response.
-        self.M_ivu = {'x': None, 'y': None}
-        self.ivu_response_info = None
-
-        # Fit results.
-        self.relative_kick_fit = {'x': None, 'y': None}
-
-        self.kperp_fit = {'x': None, 'y': None}
-
-        # Analysis state.
-        self.analysis_data_prepared = False
-        self.analysis_finished = False
+    def _reset_analysis(self, target_device_name):
+        """Initialize analysis information and per-plane results for one scan."""
+        self.analysis = {
+            'info': {
+                'target_device_name': target_device_name,
+                'file_name': None,
+            },
+            'prepared': False,
+            'finished': False,
+        }
+        for key in (
+            'acquisition_orbit_stats',
+            'orbit_stats',
+            'relative_kick_fit',
+            'kperp_fit',
+        ):
+            self.analysis[key] = {'x': None, 'y': None}
 
     def __str__(self):
         """."""
+        info = self.analysis['info']
+        subsec = info.get('subsec', self.params.subsec)
         stg = 'ImpedanceIVUMeasAllBumps:\n'
-        stg += f'    ivu_name = {self.ivu_name}\n'
-
-        if self.gap is None:
-            stg += '    gap = None\n'
-        else:
-            stg += f'    gap = {self.gap:.3f} [mm]\n'
-
-        stg += f'    source_file = {self.source_file}\n'
-        stg += '    analysis_data_prepared = '
-        stg += f'{self.analysis_data_prepared}\n'
-        stg += f'    analysis_finished = {self.analysis_finished}\n'
-
-        if self.analysis_data_prepared:
-            stg += f'    n_bumps = {self.n_bumps}\n'
-            stg += f'    n_acquisitions = {self.n_acquisitions}\n'
-            stg += f'    n_bpms = {self.n_bpms}\n'
-            stg += f'    n_turns = {self.n_turns}\n'
+        stg += f'    subsec = {subsec}\n'
+        for key in ('target_device_name', 'file_name'):
+            stg += f'    {key} = {info[key]}\n'
+        for key in ('prepared', 'finished'):
+            stg += f'    analysis_{key} = {self.analysis[key]}\n'
+        if self.analysis['prepared']:
+            for key in ('n_bumps', 'n_acquisitions', 'n_bpms', 'n_turns'):
+                stg += f'    {key} = {info[key]}\n'
 
         prm = str(self.params)
         stg += '\nImpedanceIVUMeasAllBumpsParams:\n'
@@ -158,22 +140,14 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         return stg
 
-    def set_ivu_name(self, ivu_name):
-        """Set the IVU name for the measurement/analysis.
-
-        Args:
-            ivu_name (str): IVU device name. Use 'ivu18_08' or 'ivu18_14'.
-
-        Raises:
-            ValueError: If the IVU name is not recognized.
-        """
-        if ivu_name not in self.DEVICES.ALL:
-            raise ValueError(
-                f"Invalid IVU name '{ivu_name}'. "
-                f'Valid options are: {list(self.DEVICES.ALL)}'
-            )
-
-        self.ivu_name = ivu_name
+    @classmethod
+    def _get_ivu_name(cls, subsec):
+        """Return the installed IVU name for a straight section."""
+        _, section_nr = cls._subsec_2_sectype_nr(subsec)
+        name = f'ivu18_{section_nr:02d}'
+        if name not in cls.DEVICES.ALL:
+            raise ValueError(f'No supported IVU in {subsec}.')
+        return name
 
     def stop(self):
         """."""
@@ -205,6 +179,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
     def loop_over_gaps(self, gaps, fname_fmt=None, timeout_move_gap=30):
         """Make measurements for several IVU gaps.
 
+        The scan subsection selects the IVU.
         Each gap measurement results in an independent measurement file.
 
         Args:
@@ -219,9 +194,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                 IVU to reach the desired gap. Defaults to 30 seconds.
 
         Raises:
+            ValueError: If the subsection has no supported IVU.
             TypeError: If 'fname_fmt' is not callable.
             RuntimeError: If another gap scan is already in progress.
         """
+        ivu_name = self._get_ivu_name(self.params.subsec)
         fname_fmt = fname_fmt or '{:s}_gap_{:s}.pickle'.format
         if not callable(fname_fmt):
             raise TypeError('`fname_fmt` is not callable.')
@@ -229,15 +206,17 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if self._thread_loop is None or not self._thread_loop.is_alive():
             self._thread_loop = _Thread(
                 target=self._loop_over_gaps_thread,
-                args=(gaps, fname_fmt, timeout_move_gap),
+                args=(ivu_name, gaps, fname_fmt, timeout_move_gap),
                 daemon=True,
             )
             self._thread_loop.start()
         else:
             raise RuntimeError('A measurement is already in progress.')
 
-    def _loop_over_gaps_thread(self, gaps, fname_fmt, timeout_move_gap):
-        ivu = self.ivu_imp_meas.devices[self.ivu_name]
+    def _loop_over_gaps_thread(
+        self, ivu_name, gaps, fname_fmt, timeout_move_gap
+    ):
+        ivu = self.ivu_imp_meas.devices[ivu_name]
         sofb = self.devices['sofb']
         for i, gap in enumerate(gaps):
             print('#' * 70)
@@ -265,7 +244,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     break
             print('    Done! Saving file ...')
             gap_stg = f'{gap:.3f}'.replace('.', 'p')
-            self.save_data(fname_fmt(self.ivu_name, gap_stg), overwrite=True)
+            self.save_data(fname_fmt(ivu_name, gap_stg), overwrite=True)
             print('#' * 70)
 
     # ---------------------- auxiliary methods ----------------------
@@ -311,38 +290,68 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
     # --------------------------- analysis ---------------------------
 
+    def _do_scan(self):
+        """Start a bump scan with fresh analysis state."""
+        self._reset_analysis(self.analysis['info']['target_device_name'])
+        self.analysis['info']['subsec'] = self.params.subsec
+        super()._do_scan()
+
+    def from_dict(self, info):
+        """Restore one scan and clear results from the previous scan."""
+        params = info['params']
+        params = params if isinstance(params, dict) else params.to_dict()
+        if 'subsec' not in params:
+            raise ValueError('The saved scan parameters are missing subsec.')
+        result = super().from_dict(info)
+        self._reset_analysis(self.analysis['info']['target_device_name'])
+        self.analysis['info']['subsec'] = self.params.subsec
+        return result
+
     def load_and_apply(self, fname):
         """Load measurement data and store the source file path."""
         result = super().load_and_apply(fname)
-
-        self.source_file = fname
-
+        self.analysis['info']['file_name'] = fname
         return result
 
-    def _set_gap(self):
-        """Set the IVU gap from the loaded acquisition data.
+    def _get_analysis_target(self):
+        """Resolve the optional device label for the measured subsection."""
+        info = self.analysis['info']
+        target = info['target_device_name']
+        if target is None or not target.lower().startswith('ivu'):
+            return target
 
-        All acquisitions of the complete bump scan must have been performed
-        at the same IVU gap.
+        subsec = info.get('subsec', self.params.subsec)
+        name = self._get_ivu_name(subsec)
+        if target.lower() not in (name, name.split('_')[0]):
+            raise ValueError(f'IVU target {target!r} does not match {subsec}.')
+        return name
 
-        Raises:
-            ValueError: If the gap changes during the bump scan.
-        """
-        gap_key = f'{self.ivu_name}_gap'
+    def get_measured_ivu_gap(self):
+        """Return the first acquisition's gap readback for the scan IVU [mm]."""
+        info = self.analysis['info']
+        subsec = info.get('subsec', self.params.subsec)
+        name = self._get_ivu_name(subsec)
+        if isinstance(self.data, dict):
+            bumps = self.data.get('bumps_data', [])
+            first = bumps[0]['meas_data'] if bumps else {}
+        else:
+            first = self.data[0] if self.data else {}
+        acquisitions = first.get('data', [])
+        key = f'{name}_gap'
+        if not acquisitions or key not in acquisitions[0]:
+            raise ValueError(f'No measured gap for {name}.')
+        return float(acquisitions[0][key])
 
-        gap_values = _np.asarray(
-            [
-                data_acq[gap_key]
-                for bump_data in self.data['bumps_data']
-                for data_acq in bump_data['meas_data']['data']
-            ],
-            dtype=float,
-        )
-
-        if _np.ptp(gap_values) > self._GAP_ATOL:
-            raise ValueError('The IVU gap changed during the bump scan.')
-
-        self.gap = round(float(_np.mean(gap_values)), 3)
+    def _get_plot_label(self):
+        """Return the scan identifier used in figure titles."""
+        target = self._get_analysis_target()
+        if target is None:
+            return self.analysis['info'].get('subsec', self.params.subsec)
+        if target.lower().startswith('ivu'):
+            return (
+                f'{target.upper()}, gap = {self.get_measured_ivu_gap():.2f} mm'
+            )
+        return target
 
     def _organize_bump_data(self):
         """Organize the loaded scan as one measurement dictionary per bump.
@@ -351,12 +360,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         of bump measurements. Prescribed bump settings are stored separately.
         """
         bumps_data = self.data['bumps_data']
-
-        self.bump_settings = [bump_i['bump'] for bump_i in bumps_data]
-
-        self.data = [bump_i['meas_data'] for bump_i in bumps_data]
-
-        self.n_bumps = len(self.data)
+        self.analysis['bump_settings'] = [bump['bump'] for bump in bumps_data]
+        self.data = [bump['meas_data'] for bump in bumps_data]
 
     def _calculate_currents_and_charges(self):
         """Calculate bunch currents and charges for each acquisition.
@@ -507,8 +512,6 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             'rf_frequency',
             'tunex',
             'tuney',
-            'ivu18_08_gap',
-            'ivu18_14_gap',
             'b1_sum_mean',
             'b2_sum_mean',
             'bt_sum_mean',
@@ -609,23 +612,25 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             ValueError: If the bumps do not share the same number of
                 acquisitions, BPM-by-turn dimensions, or ordered BPM indices.
         """
+        info = self.analysis['info']
+
         first_acq = self.data[0]['data'][0]
 
-        self.n_bumps = len(self.data)
-        self.n_acquisitions = len(self.data[0]['data'])
+        info['n_bumps'] = len(self.data)
+        info['n_acquisitions'] = len(self.data[0]['data'])
 
         first_orbit = _np.asarray(first_acq['b1_posy'])
 
-        self.n_bpms, self.n_turns = first_orbit.shape
+        info['n_bpms'], info['n_turns'] = first_orbit.shape
 
-        self.bpm_indices = _np.asarray(first_acq['bpm_indcs'], dtype=int)
+        info['bpm_indices'] = _np.asarray(first_acq['bpm_indcs'], dtype=int)
 
-        self.bpm_names = list(first_acq['bpm_names'])
+        info['bpm_names'] = list(first_acq['bpm_names'])
 
-        expected_shape = (self.n_bpms, self.n_turns)
+        expected_shape = (info['n_bpms'], info['n_turns'])
 
         for bump_data in self.data:
-            if len(bump_data['data']) != self.n_acquisitions:
+            if len(bump_data['data']) != info['n_acquisitions']:
                 raise ValueError(
                     'All bumps must contain the same number of acquisitions.'
                 )
@@ -638,7 +643,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     )
 
                 if not _np.array_equal(
-                    data_acq['bpm_indcs'], self.bpm_indices
+                    data_acq['bpm_indcs'], info['bpm_indices']
                 ):
                     raise ValueError(
                         'All acquisitions must use the same BPM '
@@ -655,7 +660,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         model_spos_bpms = _np.asarray(spos[model_bpm_indices], dtype=float)
 
-        self.spos_bpms = model_spos_bpms[self.bpm_indices]
+        info['spos_bpms'] = model_spos_bpms[info['bpm_indices']]
 
     def _calculate_bump_values(self):
         """Calculate the measured vertical bump values.
@@ -712,9 +717,9 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         # Average the two BPM readings and convert from micrometers
         # to millimeters.
-        self.y0 = _np.mean(bump_orbits, axis=1) * 1e-3
+        self.analysis['y0'] = _np.mean(bump_orbits, axis=1) * 1e-3
 
-        self.bump_info = {
+        self.analysis['bump_info'] = {
             'bpm_indices': bump_bpm_indices,
             'reference_bump': reference_bump,
             'sofb_refs': sofb_refs,
@@ -730,7 +735,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         The resulting values are stored in nanocoulombs.
         """
-        self.delta_charge = _np.asarray([
+        self.analysis['delta_charge'] = _np.asarray([
             _np.mean([
                 data_acq['delta_charge'] for data_acq in bump_data['data']
             ])
@@ -748,8 +753,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                 'Load measurement data before starting the analysis.'
             )
 
-        if not self.analysis_data_prepared:
-            self._set_gap()
+        if not self.analysis['prepared']:
+            self.analysis['info'].setdefault('subsec', self.params.subsec)
             self._organize_bump_data()
             self._calculate_currents_and_charges()
             self._join_odd_even_acquisitions()
@@ -757,7 +762,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             self._calculate_bump_values()
             self._set_mean_charge_differences()
 
-            self.analysis_data_prepared = True
+            self.analysis['prepared'] = True
 
     def _calculate_orbit_statistics(self, plane='y'):
         """Calculate bunch-to-bunch orbit differences and statistics.
@@ -806,9 +811,10 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         acquisition_std = _np.std(delta_orbit, axis=3)
 
-        acquisition_sem = acquisition_std / _np.sqrt(self.n_turns)
+        info = self.analysis['info']
+        acquisition_sem = acquisition_std / _np.sqrt(info['n_turns'])
 
-        self.acquisition_orbit_stats[plane] = {
+        self.analysis['acquisition_orbit_stats'][plane] = {
             'mean': acquisition_mean,
             'std': acquisition_std,
             'sem': acquisition_sem,
@@ -820,11 +826,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         orbit_std = _np.std(delta_orbit, axis=(1, 3))
 
-        n_samples = self.n_acquisitions * self.n_turns
+        n_samples = info['n_acquisitions'] * info['n_turns']
 
         orbit_sem = orbit_std / _np.sqrt(n_samples)
 
-        self.orbit_stats[plane] = {
+        self.analysis['orbit_stats'][plane] = {
             'mean': orbit_mean,
             'std': orbit_std,
             'sem': orbit_sem,
@@ -858,7 +864,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if plane not in ('x', 'y'):
             raise ValueError("plane must be 'x' or 'y'.")
 
-        stats = self.acquisition_orbit_stats[plane]
+        stats = self.analysis['acquisition_orbit_stats'][plane]
 
         if stats is None:
             raise RuntimeError(
@@ -868,7 +874,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if not normalized:
             return stats
 
-        charge_scale = self.delta_charge[:, None, None]
+        charge_scale = self.analysis['delta_charge'][:, None, None]
 
         return {
             'mean': stats['mean'] / charge_scale,
@@ -901,7 +907,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if plane not in ('x', 'y'):
             raise ValueError("plane must be 'x' or 'y'.")
 
-        stats = self.orbit_stats[plane]
+        stats = self.analysis['orbit_stats'][plane]
 
         if stats is None:
             raise RuntimeError(
@@ -911,7 +917,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if not normalized:
             return stats
 
-        charge_scale = self.delta_charge[:, None]
+        charge_scale = self.analysis['delta_charge'][:, None]
 
         return {
             'mean': stats['mean'] / charge_scale,
@@ -940,27 +946,58 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     data_acq.pop(key, None)
 
     @staticmethod
-    def _set_ivu_kick(model, ivu_indices, vertical_kick):
-        """Set a distributed vertical kick in the selected IVU elements.
+    def _get_kick_indices(model, subsec):
+        """Find the nearest finite-length element on each side of the center."""
+        _, section_nr = _Bump._subsec_2_sectype_nr(subsec)
+        centers = sorted(
+            index
+            for family in ('mia', 'mib', 'mip')
+            for index in pyaccel.lattice.find_indices(
+                model, 'fam_name', family
+            )
+        )
+        if len(centers) != 20:
+            raise ValueError(
+                'Expected 20 straight-section centers in the model.'
+            )
 
-        The total kick is divided equally among all model elements used to
-        represent the selected IVU.
+        center = centers[section_nr - 1]
+        indices = []
+        for direction in (-1, 1):
+            for offset in range(1, len(model)):
+                index = (center + direction * offset) % len(model)
+                if model[index].length:
+                    indices.append(index)
+                    break
+        if len(set(indices)) != 2:
+            raise ValueError(
+                f'Expected two finite-length elements at {subsec}.'
+            )
+        return indices
+
+    @staticmethod
+    def _set_element_kicks(model, kick_indices, vertical_kick):
+        """Set a distributed vertical kick in the two selected elements.
+
+        Both elements use the straight-multipole pass in the response model,
+        with half the total vertical kick applied to each.
 
         Args:
             model: Sirius accelerator model.
-            ivu_indices (sequence of int): Model indices of the selected IVU
-                elements.
-            vertical_kick (float): Total vertical kick applied to the IVU [rad].
+            kick_indices (sequence of int): Model indices of the two elements.
+            vertical_kick (float): Total vertical kick applied to the pair [rad].
         """
-        kick_per_element = vertical_kick / len(ivu_indices)
+        kick_per_element = vertical_kick / len(kick_indices)
 
-        for index in ivu_indices:
+        for index in kick_indices:
             model[index].pass_method = 'str_mpole_symplectic4_pass'
             model[index].vkick_polynom = kick_per_element
 
-    def _calculate_ivu_response(self, delta_vkick=5e-6):
-        """Calculate the IVU orbit response at the measured BPMs.
+    def _calculate_response(self, delta_vkick=5e-6):
+        """Calculate the straight-section orbit response at the measured BPMs.
 
+        The nearest finite-length elements upstream and downstream of the
+        section center (mia, mib or mip) each receive half the total kick.
         The orbit response is evaluated around zero kick using the centered
         finite difference
 
@@ -974,8 +1011,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                 model kicks [rad].
 
         Raises:
-            ValueError: if the number of IVU18 elements in the model is
-                different from expected.
+            ValueError: If the section center or kick pair cannot be identified.
         """
         model = _si.create_accelerator()
 
@@ -983,38 +1019,24 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             model, 'fam_name', 'BPM'
         )
 
-        ivu_indices_all = pyaccel.lattice.find_indices(
-            model, 'fam_name', 'IVU18'
-        )
-
-        if len(ivu_indices_all) != 4:
-            raise ValueError(
-                'Expected four IVU18 elements (2 elements for each IVU) in the'
-                f' Sirius model, but found {len(ivu_indices_all)}.'
-            )
-
-        ivu_indices_map = {
-            'ivu18_08': ivu_indices_all[:2],
-            'ivu18_14': ivu_indices_all[2:],
-        }
-
-        ivu_indices = ivu_indices_map[self.ivu_name]
+        subsec = self.analysis['info']['subsec']
+        kick_indices = self._get_kick_indices(model, subsec)
 
         try:
-            self._set_ivu_kick(model, ivu_indices, +delta_vkick / 2)
+            self._set_element_kicks(model, kick_indices, +delta_vkick / 2)
 
             orbit_positive = pyaccel.tracking.find_orbit4(
                 model, indices='open'
             )
 
-            self._set_ivu_kick(model, ivu_indices, -delta_vkick / 2)
+            self._set_element_kicks(model, kick_indices, -delta_vkick / 2)
 
             orbit_negative = pyaccel.tracking.find_orbit4(
                 model, indices='open'
             )
 
         finally:
-            self._set_ivu_kick(model, ivu_indices, 0.0)
+            self._set_element_kicks(model, kick_indices, 0.0)
 
         orbit_difference = (
             orbit_positive[:, bpm_model_indices]
@@ -1025,21 +1047,18 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         response_y = orbit_difference[2] / delta_vkick
 
-        self.M_ivu['x'] = _np.asarray(
-            response_x[self.bpm_indices], dtype=float
-        )
-
-        self.M_ivu['y'] = _np.asarray(
-            response_y[self.bpm_indices], dtype=float
-        )
-
-        self.ivu_response_info = {
-            'ivu_indices': _np.asarray(ivu_indices, dtype=int),
+        bpm_indices = self.analysis['info']['bpm_indices']
+        self.analysis['response'] = {
+            'x': _np.asarray(response_x[bpm_indices], dtype=float),
+            'y': _np.asarray(response_y[bpm_indices], dtype=float),
+        }
+        self.analysis['response_info'] = {
+            'kick_indices': _np.asarray(kick_indices, dtype=int),
             'delta_vkick': float(delta_vkick),
         }
 
     def _fit_relative_kicks(self, plane='y'):
-        """Fit the relative charge-normalized IVU kicks.
+        """Fit the relative charge-normalized kicks.
 
         The charge-normalized orbit model is
 
@@ -1066,9 +1085,12 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         stats = self.get_orbit_stats(plane=plane, normalized=True)
 
+        n_bumps = self.analysis['info']['n_bumps']
+        n_bpms = self.analysis['info']['n_bpms']
+
         orbit = stats['mean']
         orbit_error = stats['sem']
-        response = self.M_ivu[plane]
+        response = self.analysis['response'][plane]
 
         # Stack the orbit observations from all bumps.
         values = orbit.ravel()
@@ -1080,14 +1102,14 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         # [ M  0  0 ... ]
         # [ 0  M  0 ... ]
         # [ 0  0  M ... ]
-        kick_block = _np.kron(_np.eye(self.n_bumps), response[:, None])
+        kick_block = _np.kron(_np.eye(n_bumps), response[:, None])
 
         # One common BPM-resolved background:
         #
         # [ I ]
         # [ I ]
         # [ I ]
-        background_block = _np.tile(_np.eye(self.n_bpms), (self.n_bumps, 1))
+        background_block = _np.tile(_np.eye(n_bpms), (n_bumps, 1))
 
         # Parameter order:
         #
@@ -1100,7 +1122,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         #
         # theta_1 + ... + theta_N = 0
         constraint = _np.zeros((1, n_parameters))
-        constraint[0, : self.n_bumps] = 1.0
+        constraint[0, :n_bumps] = 1.0
 
         # Weighted normal equations.
         normal_matrix = design_matrix.T @ (weights[:, None] * design_matrix)
@@ -1123,11 +1145,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         parameters = solution[:-1]
         lagrange_multiplier = solution[-1]
 
-        theta = parameters[: self.n_bumps]
-        background = parameters[self.n_bumps :]
+        theta = parameters[:n_bumps]
+        background = parameters[n_bumps:]
 
         # Fitted orbit model and residuals.
-        model = (design_matrix @ parameters).reshape(self.n_bumps, self.n_bpms)
+        model = (design_matrix @ parameters).reshape(n_bumps, n_bpms)
 
         residual = orbit - model
 
@@ -1140,15 +1162,15 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         # Independent parameters:
         #
         # n_bumps kicks + n_bpms backgrounds - one constraint.
-        n_independent_parameters = self.n_bumps + self.n_bpms - 1
+        n_independent_parameters = n_bumps + n_bpms - 1
 
-        dof = self.n_bumps * self.n_bpms - n_independent_parameters
+        dof = n_bumps * n_bpms - n_independent_parameters
 
         reduced_chi2 = chi2 / dof
 
         # Uniform diagnostic allocation of the global degrees of freedom
         # among the bump configurations.
-        dof_per_bump = dof / self.n_bumps
+        dof_per_bump = dof / n_bumps
 
         reduced_chi2_by_bump = chi2_by_bump / dof_per_bump
 
@@ -1158,9 +1180,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         covariance_formal = kkt_inverse[:n_parameters, :n_parameters]
 
-        theta_covariance_formal = covariance_formal[
-            : self.n_bumps, : self.n_bumps
-        ]
+        theta_covariance_formal = covariance_formal[:n_bumps, :n_bumps]
 
         theta_err_formal = _np.sqrt(
             _np.maximum(0.0, _np.diag(theta_covariance_formal))
@@ -1178,7 +1198,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             inflation_matrix @ theta_covariance_formal @ inflation_matrix
         )
 
-        self.relative_kick_fit[plane] = {
+        self.analysis['relative_kick_fit'][plane] = {
             # Relative charge-normalized kicks [urad/nC].
             'theta': theta,
             'theta_err': theta_err,
@@ -1233,9 +1253,13 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         stats = self.get_orbit_stats(plane=plane, normalized=True)
 
+        n_bumps = self.analysis['info']['n_bumps']
+        n_bpms = self.analysis['info']['n_bpms']
+        y0 = self.analysis['y0']
+
         orbit = stats['mean']
         orbit_error = stats['sem']
-        response = self.M_ivu[plane]
+        response = self.analysis['response'][plane]
 
         # Stack all bump and BPM observations.
         values = orbit.ravel()
@@ -1247,14 +1271,14 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         # [ y0_1*M ]
         # [ y0_2*M ]
         # [   ...  ]
-        slope_column = (self.y0[:, None] * response[None, :]).ravel()
+        slope_column = (y0[:, None] * response[None, :]).ravel()
 
         # One common BPM-resolved background:
         #
         # [ I ]
         # [ I ]
         # [ I ]
-        background_block = _np.tile(_np.eye(self.n_bpms), (self.n_bumps, 1))
+        background_block = _np.tile(_np.eye(n_bpms), (n_bumps, 1))
 
         # Parameter order:
         #
@@ -1271,7 +1295,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         background = parameters[1:]
 
         # Fitted orbit model and residuals.
-        model = (design_matrix @ parameters).reshape(self.n_bumps, self.n_bpms)
+        model = (design_matrix @ parameters).reshape(n_bumps, n_bpms)
 
         residual = orbit - model
 
@@ -1282,9 +1306,9 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         chi2 = float(_np.sum(chi2_by_bump))
 
         # One slope and one background value per BPM.
-        n_parameters = self.n_bpms + 1
+        n_parameters = n_bpms + 1
 
-        dof = self.n_bumps * self.n_bpms - n_parameters
+        dof = n_bumps * n_bpms - n_parameters
 
         reduced_chi2 = chi2 / dof
 
@@ -1314,11 +1338,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         # Represent the direct-fit line in the mean-zero convention used
         # by the relative-kick fit.
-        y0_centered = self.y0 - _np.mean(self.y0)
+        y0_centered = y0 - _np.mean(y0)
 
         theta_relative_model = slope * y0_centered
 
-        self.kperp_fit[plane] = {
+        self.analysis['kperp_fit'][plane] = {
             # Direct slope [urad/(nC mm)].
             'slope': slope,
             'slope_err': slope_err,
@@ -1367,7 +1391,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if plane not in ('x', 'y', 'both'):
             raise ValueError("plane must be 'x', 'y', or 'both'.")
 
-        if self.analysis_finished:
+        if self.analysis['finished']:
             return
 
         planes = ('x', 'y') if plane == 'both' else (plane,)
@@ -1377,7 +1401,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         for plane_i in planes:
             self._calculate_orbit_statistics(plane=plane_i)
 
-        self._calculate_ivu_response()
+        self._calculate_response()
 
         for plane_i in planes:
             self._fit_relative_kicks(plane=plane_i)
@@ -1386,7 +1410,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         self._discard_turn_by_turn_data()
 
-        self.analysis_finished = True
+        self.analysis['finished'] = True
 
     # ----------------------- plots and helpers -----------------------
 
@@ -1406,11 +1430,13 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             ValueError: If the requested value does not identify exactly one
                 measured bump configuration.
         """
+        y0 = self.analysis['y0']
+
         if bump_atol is None:
             bump_atol = self._BUMP_ATOL
 
         matches = _np.flatnonzero(
-            _np.isclose(self.y0, float(bump), rtol=0.0, atol=bump_atol)
+            _np.isclose(y0, float(bump), rtol=0.0, atol=bump_atol)
         )
 
         if len(matches) != 1:
@@ -1438,8 +1464,10 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             fig (matplotlib.figure.Figure): Plot figure.
             axes (numpy.ndarray): Axes for bunches 1 and 2.
         """
+        y0 = self.analysis['y0']
+
         if bumps is None:
-            bump_indices = _np.argsort(self.y0)
+            bump_indices = _np.argsort(y0)
 
         else:
             if _np.isscalar(bumps):
@@ -1460,7 +1488,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             acquisitions = self.data[bump_index]['data']
             acquisition_indices = _np.arange(len(acquisitions))
 
-            label = rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
+            label = rf'$y_{{\mathrm{{bump}}}}$ = {y0[bump_index]:.2f} mm'
 
             color = None
 
@@ -1487,8 +1515,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             ax.grid()
 
         fig.suptitle(
-            f'Mean bunch currents per acquisition\n'
-            f'{self.ivu_name}, gap = {self.gap:.2f} mm'
+            f'Mean bunch currents per acquisition\n{self._get_plot_label()}'
         )
 
         axes[1].legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
@@ -1547,15 +1574,19 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             plane=plane, normalized=normalized
         )
 
+        n_acquisitions = self.analysis['info']['n_acquisitions']
+        spos_bpms = self.analysis['info']['spos_bpms']
+        y0 = self.analysis['y0']
+
         if acquisitions is None:
-            acquisitions = range(self.n_acquisitions)
+            acquisitions = range(n_acquisitions)
         elif _np.isscalar(acquisitions):
             acquisitions = [int(acquisitions)]
         else:
             acquisitions = list(acquisitions)
 
         invalid_acquisitions = [
-            acq for acq in acquisitions if not 0 <= acq < self.n_acquisitions
+            acq for acq in acquisitions if not 0 <= acq < n_acquisitions
         ]
 
         if invalid_acquisitions:
@@ -1574,7 +1605,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
             if error is None:
                 ax.plot(
-                    self.spos_bpms,
+                    spos_bpms,
                     mean,
                     '.-',
                     alpha=0.6,
@@ -1583,7 +1614,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
             else:
                 ax.errorbar(
-                    self.spos_bpms,
+                    spos_bpms,
                     mean,
                     yerr=stats[error][bump_index, acq],
                     marker='.',
@@ -1599,8 +1630,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         ax.set_title(
             f'{plane_name} orbit difference by acquisition\n'
-            f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
-            rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
+            f'{self._get_plot_label()}, '
+            rf'$y_{{\mathrm{{bump}}}}$ = {y0[bump_index]:.2f} mm'
         )
 
         ax.set_xlabel('BPM longitudinal position [m]')
@@ -1664,8 +1695,11 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         stats = self.get_orbit_stats(plane=plane, normalized=normalized)
 
+        spos_bpms = self.analysis['info']['spos_bpms']
+        y0 = self.analysis['y0']
+
         if bumps is None:
-            bump_indices = _np.argsort(self.y0)
+            bump_indices = _np.argsort(y0)
 
         else:
             if _np.isscalar(bumps):
@@ -1713,16 +1747,14 @@ class ImpedanceIVUMeasAllBumps(_Bump):
                     else:
                         error_plot = _np.sqrt(orbit_error**2 + error_ref**2)
 
-            label = rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm'
+            label = rf'$y_{{\mathrm{{bump}}}}$ = {y0[bump_index]:.2f} mm'
 
             if error is None:
-                ax.plot(
-                    self.spos_bpms, mean_plot, '.-', alpha=0.7, label=label
-                )
+                ax.plot(spos_bpms, mean_plot, '.-', alpha=0.7, label=label)
 
             else:
                 ax.errorbar(
-                    self.spos_bpms,
+                    spos_bpms,
                     mean_plot,
                     yerr=error_plot,
                     marker='.',
@@ -1739,7 +1771,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if ref_index is None:
             title = (
                 f'{plane_name} mean orbit difference between bunches\n'
-                f'{self.ivu_name}, gap = {self.gap:.2f} mm'
+                f'{self._get_plot_label()}'
             )
 
             ylabel = (
@@ -1750,9 +1782,9 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         else:
             title = (
                 f'{plane_name} reference-subtracted orbit difference\n'
-                f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
+                f'{self._get_plot_label()}, '
                 rf'$y_{{\mathrm{{bump}},\mathrm{{ref}}}}$ = '
-                f'{self.y0[ref_index]:.2f} mm'
+                f'{y0[ref_index]:.2f} mm'
             )
 
             ylabel = (
@@ -1800,8 +1832,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if plane not in ('x', 'y'):
             raise ValueError("plane must be 'x' or 'y'.")
 
-        relative_fit = self.relative_kick_fit[plane]
-        global_fit = self.kperp_fit[plane]
+        relative_fit = self.analysis['relative_kick_fit'][plane]
+        global_fit = self.analysis['kperp_fit'][plane]
 
         if relative_fit is None:
             raise RuntimeError(f'Fit the {plane}-plane relative kicks first.')
@@ -1809,15 +1841,17 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if global_fit is None:
             raise RuntimeError(f'Fit the {plane}-plane kick factor first.')
 
+        y0 = self.analysis['y0']
+
         theta = relative_fit['theta']
         theta_err = relative_fit['theta_err']
 
         slope = global_fit['slope']
         slope_err = global_fit['slope_err']
 
-        y0_mean = _np.mean(self.y0)
+        y0_mean = _np.mean(y0)
 
-        y0_fit = _np.linspace(_np.min(self.y0), _np.max(self.y0), 200)
+        y0_fit = _np.linspace(_np.min(y0), _np.max(y0), 200)
 
         y0_fit_centered = y0_fit - y0_mean
 
@@ -1832,7 +1866,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             fig = ax.figure
 
         ax.errorbar(
-            self.y0,
+            y0,
             theta,
             yerr=theta_err,
             marker='o',
@@ -1858,18 +1892,13 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             label=r'Fit uncertainty ($1\sigma$)',
         )
 
-        ax.axhline(
-            0,
-            color='black',
-            linestyle='--',
-            linewidth=1.0,
-        )
+        ax.axhline(0, color='black', linestyle='--', linewidth=1.0)
 
         plane_name = {'x': 'Horizontal', 'y': 'Vertical'}[plane]
 
         ax.set_title(
             f'{plane_name} relative kick fit\n'
-            f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
+            f'{self._get_plot_label()}, '
             rf'$k_\perp$ = {global_fit["kperp"]:.2f}'
             rf'$\pm${global_fit["kperp_err"]:.2f} V/(pC m)'
         )
@@ -1913,7 +1942,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             normalized (bool): Whether to plot charge-normalized orbit
                 differences. If True, orbit units are micrometers per
                 nanocoulomb. Otherwise, orbit units are micrometers.
-            model (str): Model used to predict the IVU orbit. Use
+            model (str): Model used to predict the kick-induced orbit. Use
                 "relative" or "global".
             error (str): Orbit uncertainty to display, either "std" or "sem".
             bump_atol (float, optional): Absolute tolerance used to match the
@@ -1944,14 +1973,17 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         stats = self.get_orbit_stats(plane=plane, normalized=False)
 
+        spos_bpms = self.analysis['info']['spos_bpms']
+        y0 = self.analysis['y0']
+
         orbit = stats['mean'][bump_index]
         orbit_ref = stats['mean'][ref_index]
 
         orbit_error = stats[error][bump_index]
         orbit_error_ref = stats[error][ref_index]
 
-        charge = self.delta_charge[bump_index]
-        charge_ref = self.delta_charge[ref_index]
+        charge = self.analysis['delta_charge'][bump_index]
+        charge_ref = self.analysis['delta_charge'][ref_index]
 
         if normalized:
             orbit_plot = orbit / charge - orbit_ref / charge_ref
@@ -1979,7 +2011,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             kick_unit = r'$\mu$rad'
 
         if model == 'relative':
-            fit = self.relative_kick_fit[plane]
+            fit = self.analysis['relative_kick_fit'][plane]
 
             if fit is None:
                 raise RuntimeError(
@@ -2004,12 +2036,12 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             model_label = 'Relative-kick model'
 
         else:
-            fit = self.kperp_fit[plane]
+            fit = self.analysis['kperp_fit'][plane]
 
             if fit is None:
                 raise RuntimeError(f'Fit the {plane}-plane kick factor first.')
 
-            delta_y0 = self.y0[bump_index] - self.y0[ref_index]
+            delta_y0 = y0[bump_index] - y0[ref_index]
 
             theta_difference = fit['slope'] * delta_y0
 
@@ -2026,7 +2058,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
             theta_model_err = _np.abs(charge) * theta_difference_err
 
-        fitted_orbit = theta_model * self.M_ivu[plane]
+        fitted_orbit = theta_model * self.analysis['response'][plane]
 
         if ax is None:
             fig, ax = _plt.subplots(figsize=(10, 5))
@@ -2034,7 +2066,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             fig = ax.figure
 
         ax.errorbar(
-            self.spos_bpms,
+            spos_bpms,
             orbit_plot,
             yerr=error_plot,
             marker='.',
@@ -2045,7 +2077,7 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         )
 
         ax.plot(
-            self.spos_bpms,
+            spos_bpms,
             fitted_orbit,
             '-',
             linewidth=1.8,
@@ -2063,10 +2095,10 @@ class ImpedanceIVUMeasAllBumps(_Bump):
 
         ax.set_title(
             f'{plane_name} measured and fitted orbit difference\n'
-            f'{self.ivu_name}, gap = {self.gap:.2f} mm, '
-            rf'$y_{{\mathrm{{bump}}}}$ = {self.y0[bump_index]:.2f} mm, '
+            f'{self._get_plot_label()}, '
+            rf'$y_{{\mathrm{{bump}}}}$ = {y0[bump_index]:.2f} mm, '
             rf'$y_{{\mathrm{{bump}},\mathrm{{ref}}}}$ = '
-            f'{self.y0[ref_index]:.2f} mm'
+            f'{y0[ref_index]:.2f} mm'
         )
 
         ax.set_xlabel('BPM longitudinal position [m]')
@@ -2100,8 +2132,8 @@ class ImpedanceIVUMeasAllBumps(_Bump):
         if plane not in ('x', 'y'):
             raise ValueError("plane must be 'x' or 'y'.")
 
-        relative_fit = self.relative_kick_fit[plane]
-        kperp_fit = self.kperp_fit[plane]
+        relative_fit = self.analysis['relative_kick_fit'][plane]
+        kperp_fit = self.analysis['kperp_fit'][plane]
 
         if relative_fit is None or kperp_fit is None:
             raise RuntimeError(f'The {plane}-plane analysis is not available.')
@@ -2112,14 +2144,21 @@ class ImpedanceIVUMeasAllBumps(_Bump):
             else _np.nan
         )
 
+        info = self.analysis['info']
+        identity = {'subsec': info['subsec'], 'file_name': info['file_name']}
+        target = self._get_analysis_target()
+        if target is not None:
+            identity['target_device_name'] = target
+            if target.lower().startswith('ivu'):
+                identity['gap [mm]'] = self.get_measured_ivu_gap()
+
         return {
-            'ivu_name': self.ivu_name,
-            'gap [mm]': self.gap,
+            **identity,
             'plane': plane,
-            'n_bumps': self.n_bumps,
-            'n_acquisitions': self.n_acquisitions,
-            'n_bpms': self.n_bpms,
-            'n_turns': self.n_turns,
+            'n_bumps': info['n_bumps'],
+            'n_acquisitions': info['n_acquisitions'],
+            'n_bpms': info['n_bpms'],
+            'n_turns': info['n_turns'],
             'slope [urad/(nC mm)]': kperp_fit['slope'],
             'slope error [urad/(nC mm)]': kperp_fit['slope_err'],
             'slope formal error [urad/(nC mm)]': (
@@ -2522,7 +2561,7 @@ class ImpedanceIVUMultiGapAnalysis:
         stg += f'    n_measurements = {len(self.measurements)}\n'
 
         if self.measurements:
-            gaps = [meas.gap for meas in self.measurements]
+            gaps = [meas.get_measured_ivu_gap() for meas in self.measurements]
 
             gap_stg = ', '.join([f'{gap:.3f}' for gap in gaps])
 
@@ -2565,10 +2604,11 @@ class ImpedanceIVUMultiGapAnalysis:
 
         for file_path in file_paths:
             measurement = ImpedanceIVUMeasAllBumps(
-                ivu_name=self.ivu_name, isonline=False
+                isonline=False, analysis_target_name=self.ivu_name
             )
 
             measurement.load_and_apply(file_path)
+            measurement._get_analysis_target()
             measurement.analyze(plane=plane)
 
             self.add_measurement(measurement)
@@ -2587,11 +2627,16 @@ class ImpedanceIVUMultiGapAnalysis:
             ValueError: If the measurement belongs to another IVU or its
                 analysis is incomplete.
         """
-        if measurement.ivu_name != self.ivu_name:
-            raise ValueError('The measurement belongs to a different IVU.')
-
-        if not measurement.analysis_finished:
+        if not measurement.analysis['finished']:
             raise ValueError('Analyze the measurement before adding it.')
+
+        info = measurement.analysis['info']
+        target = measurement._get_analysis_target()
+        scan_ivu = measurement._get_ivu_name(info['subsec'])
+        if scan_ivu != self.ivu_name or target not in (None, self.ivu_name):
+            raise ValueError('The measurement belongs to a different IVU.')
+        measurement.get_measured_ivu_gap()
+        info['target_device_name'] = self.ivu_name
 
         self.measurements.append(measurement)
         self._reset_gap_fits()
@@ -2616,7 +2661,12 @@ class ImpedanceIVUMultiGapAnalysis:
         return [
             measurement
             for measurement in self.measurements
-            if _np.isclose(measurement.gap, gap, rtol=0.0, atol=gap_atol)
+            if _np.isclose(
+                measurement.get_measured_ivu_gap(),
+                gap,
+                rtol=0.0,
+                atol=gap_atol,
+            )
         ]
 
     def get_results_table(self, plane='y'):
@@ -2636,13 +2686,14 @@ class ImpedanceIVUMultiGapAnalysis:
             row = measurement.get_analysis_summary(plane=plane).copy()
 
             row['measurement index'] = index
-            row['source file'] = getattr(measurement, 'source_file', None)
+            row['ivu_name'] = row['target_device_name']
+            row['source file'] = row['file_name']
 
             rows.append(row)
 
         results = _pd.DataFrame(rows)
 
-        return results.sort_values('gap [mm]', ignore_index=True)
+        return results.sort_values('gap [mm]')
 
     def add_reference_results(self, label, gaps, kperp):
         """Add theoretical or numerical kick-factor results.
@@ -2849,7 +2900,9 @@ class ImpedanceIVUMultiGapAnalysis:
                 label=(r'Fit: $offset + A/gap^3$'),
             )
 
-        ax.set_title(f'Transverse kick factor versus gap ({self.ivu_name})')
+        ax.set_title(
+            f'Transverse kick factor versus gap ({self.ivu_name.upper()})'
+        )
 
         ax.set_xlabel('IVU gap [mm]')
         ax.set_ylabel(r'$k_{⟂}$ [V/(pC m)]')
