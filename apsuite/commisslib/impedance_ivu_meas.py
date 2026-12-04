@@ -119,25 +119,32 @@ class ImpedanceIVUMeasAllBumps(_Bump):
     def __str__(self):
         """."""
         info = self.analysis['info']
-        subsec = info.get('subsec', self.params.subsec)
-        stg = 'ImpedanceIVUMeasAllBumps:\n'
-        stg += f'    subsec = {subsec}\n'
-        for key in ('target_device_name', 'file_name'):
-            stg += f'    {key} = {info[key]}\n'
-        for key in ('prepared', 'finished'):
-            stg += f'    analysis_{key} = {self.analysis[key]}\n'
+        stg = 'ImpedanceIVUMeasAllBumps\n'
+        if info['file_name'] is not None:
+            stg += f'    Source file: {info["file_name"]}\n'
+        if info['target_device_name'] is not None:
+            stg += f'    Analysis target: {info["target_device_name"]}\n'
+
+        if self.analysis['finished']:
+            status = 'complete'
+        elif self.analysis['prepared']:
+            status = 'data prepared'
+        else:
+            status = 'not started'
+        stg += f'    Analysis: {status}\n'
         if self.analysis['prepared']:
-            for key in ('n_bumps', 'n_acquisitions', 'n_bpms', 'n_turns'):
-                stg += f'    {key} = {info[key]}\n'
+            stg += (
+                f'    Scan: {info["n_bumps"]} bumps, '
+                f'{info["n_acquisitions"]} acquisitions per bump, '
+                f'{info["n_bpms"]} BPMs, '
+                f'{info["n_turns"]} turns per acquisition\n'
+            )
 
-        prm = str(self.params)
         stg += '\nImpedanceIVUMeasAllBumpsParams:\n'
-        stg += ''.join([f'    {lin}\n' for lin in prm.splitlines()])
-
-        prm = str(self.ivu_imp_meas.params)
-        stg += '\nImpedanceIVUMeasParams:\n'
-        stg += ''.join([f'    {lin}\n' for lin in prm.splitlines()])
-
+        stg += ''.join(
+            f'    {line}\n' for line in str(self.params).splitlines()
+        )
+        stg += f'\n{self.ivu_imp_meas.params}'
         return stg
 
     @classmethod
@@ -2214,9 +2221,8 @@ class ImpedanceIVUMeasParams(_BaseParams):
         stg += f'    save_raw_data = {self.save_raw_data}\n'
         stg += f'    num_buckets_to_process = {self.num_buckets_to_process}\n'
         stg += f'    nrturns = {self.nrturns}\n'
-        stg += '  The properties below are used to find out the position\n'
-        stg += '  of the second bunch, relative to the first, during the'
-        stg += '  data analysis:\n'
+        stg += '\n    RF buckets used to locate the two bunches during'
+        stg += ' analysis:\n'
         stg += f'    bucket_hi_charge = {self.bucket_hi_charge}\n'
         stg += f'    bucket_lo_charge = {self.bucket_lo_charge}\n'
         return stg
