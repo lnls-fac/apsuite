@@ -16,7 +16,6 @@ class LeastSquaresParams(OptimizeParams):
         super().__init__()
         self._boundary_policy = self.BoundaryPolicy.ToBoundary
         self.max_number_iters = 10
-        self.max_number_evals = _np.inf
         self.abs_tol_convergence = 1e-6
         self.rel_tol_convergence = 1e-3
         self.rcond = 1e-15
@@ -164,7 +163,9 @@ class LeastSquaresOptimize(Optimize):
         print_(f'initial chi²: {chi2:.6g}')
 
         if jacobian is None:
+            print_('Calculating Jacobian...')
             jacobian = self.calc_jacobian(pos)
+            print_('Done!')
             self.jacobian = jacobian
         U, S, Vt = _np.linalg.svd(jacobian, full_matrices=False)
 
