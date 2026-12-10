@@ -161,6 +161,28 @@ class UtilClass:
         return data
 
     @staticmethod
+    def calculate_decoherence(time, J, P_J, omega_s):
+        """Calculate D(t) from an arbitrary P(J) and omega_s(J)."""
+        J = _np.asarray(J, dtype=float)
+        P_J = _np.asarray(P_J, dtype=float)
+        omega_s = _np.asarray(omega_s, dtype=float)
+        time = _np.asarray(time, dtype=float)
+
+        if J.ndim != 1 or P_J.ndim != 1 or omega_s.ndim != 1:
+            raise ValueError('J, P_J and omega_s must be 1D arrays.')
+        if not (J.size == P_J.size == omega_s.size):
+            raise ValueError('J, P_J and omega_s must have the same size.')
+
+        norm = _np.trapezoid(P_J, J)
+        if norm <= 0:
+            raise ValueError('P_J must have a positive integral.')
+        P_J = P_J / norm
+
+        phase = _np.exp(-1j * omega_s[:, None] * time[None, :])
+        decoh = _np.trapezoid(P_J[:, None] * phase, J, axis=0)
+        return decoh / decoh[0]
+
+    @staticmethod
     def estimate_fitting_intervals(infos, int_type='both', clearance=0):
         """."""
         growth_time = infos['growth_time']
@@ -538,6 +560,117 @@ class BbBAcqData(_BaseClass, UtilClass):
         fig.show()
         return fig, aty, atx, gtimes, gtimes_err
 
+    def fit_and_plot_decoherence(
+        self,
+        mode_num,
+        J,
+        P_J,
+        omega_s,
+        intervals=None,
+        offset=True,
+        labels=None,
+        title='',
+        analysis=None,
+        plane='',
+    ):
+        """Fit and plot a mode including synchrotron decoherence."""
+        if analysis is None:
+            analysis = self.analysis
+        if intervals is None:
+            intervals = self.estimate_fitting_intervals()
+
+        tim = analysis['time']
+        dtime = (tim[1] - tim[0]) / 1000
+
+        data_mode = analysis['mode_data'][mode_num]
+        abs_mode = _np.abs(data_mode)
+
+        labels = [''] * len(intervals) if labels is None else labels
+
+        fig = _mplt.figure(figsize=(7, 8))
+        gsp = _mgs.GridSpec(2, 1)
+        gsp.update(left=0.15, right=0.95, top=0.94, bottom=0.1, hspace=0.2)
+
+        aty = _mplt.subplot(gsp[0, 0])
+        atx = _mplt.subplot(gsp[1, 0], sharex=aty)
+
+        # Measured amplitude
+        aty.plot(tim, abs_mode, label='Data')
+
+        gtimes = []
+        gtimes_err = []
+
+        for inter, label in zip(intervals, labels):
+            ini, fin = inter
+
+            # Time used for the decoherence calculation.
+            # Acquisition time is in ms, while omega_s is rad/s.
+            # t_decoh = (tim - ini) * 1e-3
+            # t_decoh = _np.maximum(t_decoh, 0.0)
+
+            # D = self.calculate_decoherence(t_decoh, J, P_J, omega_s)
+
+            tim_fit, coef, fit, err = MeasDriveDamp.fit_decoherence(
+                tim,
+                abs_mode,
+                J,
+                P_J,
+                omega_s,
+                t_ini=ini,
+                t_fin=fin,
+                offset=offset,
+            )
+
+            gtimes.append(coef[2] * 1000)
+            gtimes_err.append(err[2] * 1000)
+
+            aty.plot(tim_fit, fit, label=label)
+
+            aty.annotate(
+                f'rate = ({coef[2] * 1000:.2f} +- {err[2] * 1000:.2f}) Hz',
+                fontsize='x-small',
+                xy=(tim_fit[fit.size // 2], fit[fit.size // 2]),
+                textcoords='offset points',
+                xytext=(-100, 10),
+                arrowprops=dict(arrowstyle='->'),
+                bbox=dict(boxstyle='round', fc='0.8'),
+            )
+
+        title_ = f'{mode_num:02d}'
+        if title:
+            title_ += ' -> ' + title
+
+        aty.legend(loc='best', fontsize='small')
+        aty.set_title(title_, fontsize='small')
+        aty.set_xlabel('time [ms]')
+
+        if self.isonline:
+            pln = self.devices['bbb'].devname[-1]
+        else:
+            pln = plane
+
+        unit = '[°]' if pln == 'L' else '[um]'
+        aty.set_ylabel('Amplitude ' + unit)
+
+        # Instantaneous frequency
+        idx = abs_mode > abs_mode.max() / 10
+
+        inst_freq = self.calc_instant_frequency(data_mode, dtime)
+        inst_freq /= 1e3
+
+        atx.plot(tim[idx], inst_freq[idx])
+
+        atx.set_xlabel('time [ms]')
+        atx.set_ylabel('Instantaneous Frequency [kHz]')
+
+        cenf = self.params.center_frequency / 1000
+        sig = self.params.bandwidth / 1000
+        atx.set_ylim([cenf - sig, cenf + sig])
+
+        fig.show()
+
+        return fig, aty, atx, gtimes, gtimes_err
+
     def plot_modes_evolution(
         self,
         nr_modes=None,
@@ -912,32 +1045,57 @@ class MeasDriveDamp(_ThreadBaseClass, UtilClass):
         self.data = dict()
         self.analysis = dict()
 
-    def process_data(self, interval):
-        """."""
+    def process_data(self, interval, J=None, P_J=None, omega_s=None):
+        """Process drive-damp data, optionally including decoherence."""
         infos = self.data['infos']
         data = self.data['modes_data']
+
+        use_decoherence = (
+            J is not None and P_J is not None and omega_s is not None
+        )
 
         analysis = dict(
             coeffs=[], tim_fits=[], fits=[], modes_filt=[], errs=[]
         )
+        if use_decoherence:
+            analysis['decoherence'] = []
+
         for i, (info, datum) in enumerate(zip(infos, data)):
             print('.', end='')
             if not ((i + 1) % 80):
                 print()
+
             tim = info['time']
             freq = info['dft_freq']
-            # interval = self.estimate_fitting_intervals(
-            #     info,
-            #     clearance_ini=self.params.fitting_clearance_ini,
-            #     clearance_fin=self.params.fitting_clearance_fin,
-            # )
-            coeff, tim_fit, fit, err = self.fit_growth_rates(
-                tim,
-                datum,
-                interval=interval,
-                offset=self.params.fitting_consider_offset,
-                full=True,
-            )
+
+            if use_decoherence:
+                # Acquisition time is in ms; decoherence uses seconds.
+                # t = 0 is the beginning of the fitting interval.
+                # t_rel = (tim - interval[0]) * 1e-3
+                # t_rel = _np.maximum(t_rel, 0.0)
+
+                # decoh = self.calculate_decoherence(t_rel, J, P_J, omega_s)
+
+                tim_fit, coeff, fit, err = self.fit_decoherence(
+                    tim,
+                    datum,
+                    J,
+                    P_J,
+                    omega_s,
+                    t_ini=interval[0],
+                    t_fin=interval[1],
+                    offset=self.params.fitting_consider_offset,
+                )
+
+                # analysis['decoherence'].append(dict(time=t_rel, D=decoh))
+            else:
+                coeff, tim_fit, fit, err = self.fit_growth_rates(
+                    tim,
+                    datum,
+                    interval=interval,
+                    offset=self.params.fitting_consider_offset,
+                    full=True,
+                )
 
             mode_filt = self.filter_data(freq, datum, self.params)
 
@@ -946,6 +1104,7 @@ class MeasDriveDamp(_ThreadBaseClass, UtilClass):
             analysis['tim_fits'].append(tim_fit)
             analysis['fits'].append(fit)
             analysis['modes_filt'].append(mode_filt)
+
         self.analysis = analysis
 
     def estimate_fitting_intervals(
@@ -982,11 +1141,58 @@ class MeasDriveDamp(_ThreadBaseClass, UtilClass):
             fittings.append(fit)
 
         coeffs = _np.array(coeffs)
-        errs = _np.array(err)
+        errs = _np.array(errs)
         fittings = _np.array(fittings)
         if not full:
             return coeffs[:, 2] * 1000
         return coeffs, tim_fit, fittings, errs
+
+    @staticmethod
+    def fit_decoherence(
+        times, data, J, P_J, omega_s, t_ini=None, t_fin=None, offset=True
+    ):
+        """Fit exponential growth/damping including synchrotron decoherence."""
+        t_ini = times.min() if t_ini is None else t_ini
+        t_fin = times.max() if t_fin is None else t_fin
+
+        # Only the free-decay interval
+        idx = (times >= t_ini) & (times <= t_fin)
+
+        tim = _np.asarray(times[idx], dtype=float)
+        dtim = _np.abs(data)[idx]
+
+        # Relative time:
+        #   seconds -> decoherence
+        #   milliseconds -> exponential fit
+        t_rel_ms = tim - t_ini
+        t_rel_s = t_rel_ms * 1e-3
+
+        # Calculate decoherence only during free decay
+        D = UtilClass.calculate_decoherence(t_rel_s, J, P_J, omega_s)
+        D = _np.abs(D)
+
+        # Initial guess from ordinary exponential fit.
+        # Its rate is in 1/ms, which is exactly what we want below.
+        _, p0, _ = UtilClass.fit_exponential(
+            times, _np.abs(data), t_ini=t_ini, t_fin=t_fin, offset=offset
+        )
+
+        def model(t, off, amp, rate):
+            return off + amp * _np.exp(rate * t) * D
+
+        try:
+            coefs, pcov = _scyopt.curve_fit(model, t_rel_ms, dtim, p0=p0)
+
+            errs = _np.sqrt(_np.diag(pcov))
+
+        except (RuntimeError, ValueError):
+            print("Decoherence fit didn't converge.")
+            coefs = _np.asarray(p0, dtype=float)
+            errs = _np.full(len(coefs), _np.nan)
+
+        fit = model(t_rel_ms, *coefs)
+
+        return tim, coefs, fit, errs
 
     def plot_growth_rates(self, title=''):
         """."""
