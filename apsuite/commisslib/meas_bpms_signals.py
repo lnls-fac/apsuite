@@ -97,8 +97,7 @@ class AcqBPMsSignals(_BaseClass):
 
     def __init__(self, isonline=True, ispost_mortem=False, bpmnames=None):
         """."""
-        params = params or AcqBPMsSignalsParams()
-        super().__init__(params=params, isonline=isonline)
+        super().__init__(params=AcqBPMsSignalsParams(), isonline=isonline)
         self._ispost_mortem = ispost_mortem
 
         if self.isonline:
