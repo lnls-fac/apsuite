@@ -44,9 +44,9 @@ class LeastSquaresParams(OptimizeParams):
         stg += self._TMPE(
             'max_damping_constant', self.max_damping_constant, ''
         )
-        # stg += self._TMPF(
-        #     'tikhonov_reg_constants', self.tikhonov_reg_constants, ''
-        # )
+        stg += self._TMPF(
+            'tikhonov_reg_constants', self.tikhonov_reg_constants, ''
+        )
         stg += self._TMPD(
             'jacobian_update_rate', self.jacobian_update_rate, ''
         )
