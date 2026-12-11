@@ -118,11 +118,11 @@ class SextupoleBumps:
         """Compute orbit response matrices numerically (tracking)."""
 
         # sextupoles as observation points
-        respmat_sexts = _OrbRespmat(self.model, acc='SI')
+        respmat_sexts = _OrbRespmat(self.model, acc='SI', use6dtrack=True)
         respmat_sexts.bpm_idx = self.sext_idcs
         mat_sexts = respmat_sexts.get_respm()
 
-        respmat_bpms = _OrbRespmat(self.model, acc='SI')
+        respmat_bpms = _OrbRespmat(self.model, acc='SI', use6dtrack=True)
         mat_bpms = respmat_bpms.get_respm()
 
         # rows: [x; y]; columns: [CH, CV, RF]
@@ -163,7 +163,11 @@ class SextupoleBumps:
         if self.orm_sextupoles is None or self.orm_bpms is None:
             self.calc_matrices()
 
-        nsext, nch = self.nr_sexts_total, self.nr_corr['x']
+        nsext, nch, ncv = (
+            self.nr_sexts_total,
+            self.nr_corr['x'],
+            self.nr_corr['y'],
+        )
         offsets = {'x': 0, 'y': nsext}
 
         target = _np.zeros(2 * nsext)
@@ -190,7 +194,7 @@ class SextupoleBumps:
 
         out = {
             'kick_ch': kicks[:nch],
-            'kick_cv': kicks[nch:],
+            'kick_cv': kicks[nch : nch + ncv],
             'kicks': kicks,
             'orb_sext_x': orb_sext[:nsext],
             'orb_sext_y': orb_sext[nsext:],
@@ -211,7 +215,7 @@ class SextupoleBumps:
 
     def calc_jacobians(self):
         mod = self.model[:]
-        orbrespmat = _OrbRespmat(mod, 'SI')
+        orbrespmat = _OrbRespmat(mod, 'SI', use6dtrack=True)
         Jk = _np.zeros((320 * 281, self.nr_sexts_total))
         Jks = _np.zeros((320 * 281, self.nr_sexts_total))
 
@@ -227,12 +231,12 @@ class SextupoleBumps:
 
                 # normal grad
                 _pa.lattice.set_attribute(
-                    orbrespmat.model, 'KL', idc, delta_kl
+                    orbrespmat.model, 'KL', idc, KL0 + delta_kl
                 )
                 orm_pos = orbrespmat.get_respm()
 
                 _pa.lattice.set_attribute(
-                    orbrespmat.model, 'KL', idc, -delta_kl
+                    orbrespmat.model, 'KL', idc, KL0 - delta_kl
                 )
                 orm_neg = orbrespmat.get_respm()
 
@@ -243,12 +247,12 @@ class SextupoleBumps:
 
                 # skew grad
                 _pa.lattice.set_attribute(
-                    orbrespmat.model, 'KsL', idc, delta_kl
+                    orbrespmat.model, 'KsL', idc, KsL0 + delta_kl
                 )
                 orm_pos = orbrespmat.get_respm()
 
                 _pa.lattice.set_attribute(
-                    orbrespmat.model, 'KsL', idc, -delta_kl
+                    orbrespmat.model, 'KsL', idc, KsL0 - delta_kl
                 )
                 orm_neg = orbrespmat.get_respm()
 
