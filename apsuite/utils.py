@@ -132,7 +132,7 @@ class MeasBaseClass(DataBaseClass):
 
     def __init__(self, params=None, isonline=True):
         """."""
-        super().__init__(params=params)
+        DataBaseClass.__init__(self, params=params)
         self.isonline = bool(isonline)
         self.devices = dict()
         self.analysis = dict()

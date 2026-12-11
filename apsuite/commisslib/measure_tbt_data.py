@@ -733,13 +733,13 @@ class TbTDataAnalysis(MeasureTbTData):
         """
         if method.lower() == "fitting":
             # TODO: avoid recalculating if already available
-            self.harmonic_analysis(calc_optics=True, **kwargs)
+            self._harmonic_analysis(calc_optics=True, **kwargs)
             data = self.fitting_data
         elif method.lower() == "pca":
-            self.principal_components_analysis(calc_optics=True)
+            self._principal_components_analysis(calc_optics=True)
             data = self.pca_data
         elif method.lower() == "ica":
-            self.independent_components_analysis(calc_optics=True, **kwargs)
+            self._independent_components_analysis(calc_optics=True, **kwargs)
             data = self.ica_data
 
         betay = data.get("betay", None)
@@ -773,547 +773,12 @@ class TbTDataAnalysis(MeasureTbTData):
                 bpms2use=self.bpms2use,
             )
 
-    def harmonic_analysis(self, calc_optics=True, guess_tunes=False):
-        r"""Linear optics analysis using sinusoidal model for TbT data.
-
-        TbT motion at the i-th turn and j-th BPM  in the timescale of less
-        than $\nu^{-1}$ turns reads
-
-            $$ x_{ij} = A_j \sin (2 \pi \nu i + \phi_j) $$.
-
-        The betatron tune $\nu$ and the amplitudes $A_j$ and phases $\phi_j$
-        are fitted at each BPM.
-
-        Phase-advance between adjacent BPMs is calulated from the fitted BPM
-        phase $\phi_j$. The betatron action $J$ is determined from the fitted
-        amplitudes $A_j$ and the nominal beta-function as in  eq. (9) of ref.
-        [1]. Fitting of beta-functions from the calculated action and
-        fitted amplitudes.
-
-
-        Args:
-            guess_tunes (bool, optional): whether to use the initial guess for
-            the tunes from the data DFT or use the measured tunes. Defaults to
-            True.
-
-            plot (bool, optional): whether to plot analysis results (beta &
-            phase advance). Defaults to True.
-
-            compare_meas2model (bool, optional): whether to plot measured and
-            nominal beta-functions and BPMs phase-advance, as well as
-            beta-beting and phase-advance errors or plot only beta-beating and
-            phase-advance-errors. Defaults to True
-
-        References:
-        [1] X.R. Resende, M.B. Alves, L. Liu, and F.H. de Sá, “Equilibrium and
-            Nonlinear Beam Dynamics Parameters From Sirius Turn-by-Turn BPM
-            Data”, in Proc. IPAC'21, Campinas, SP, Brazil, May 2021, pp.
-            1935-1938. doi:10.18429/JACoW-IPAC2021-TUPAB219
-
-        [2] Huang, X. Beam-based correction and optimization for accelerators.
-            Section 5.1. CRC Press, 2020.
-        """
-        if guess_tunes:
-            tunex, tuney = self._guess_tune_from_dft()
-        else:
-            tunex, tuney = self.tunex, self.tuney
-
-        fitting_data = dict()
-        for pinger in self.params.pingers2kick:
-            if pinger == "h":
-                from_turn2turn = self.trajx_turns_slice
-                turns_slice = slice(
-                    from_turn2turn[0], from_turn2turn[1] + 1, 1
-                )
-                traj = self.trajx[turns_slice, :].copy()
-                tune = tunex
-                label = "x"
-            else:
-                from_turn2turn = self.trajy_turns_slice
-                turns_slice = slice(
-                    from_turn2turn[0], from_turn2turn[1] + 1, 1
-                )
-                traj = self.trajy[turns_slice, :].copy()
-                tune = tuney
-                label = "y"
-
-            # TODO: adapt turns selection to grant integer nr of cycles
-            nbpms = traj.shape[-1]
-
-            # get initial guess of amplitudes and phases with linear fit
-            fourier = self._get_fourier_components(traj, tune)
-            amps, phases = self._get_amplitude_phase(fourier)
-            params_guess = _np.concatenate(([tune], amps, phases)).tolist()
-
-            # evaluate harmonic motion model with initial guess for params
-            n = self._get_independent_variables(from_turn2turn, nbpms)
-            initial_fit = self.harmonic_tbt_model(
-                n, *params_guess, return_ravel=False
-            )
-
-            # perform nonlinear fit to refine search for params
-            params_fit, params_error = self.fit_harmonic_model(
-                from_turn2turn, traj, *params_guess
-            )
-            params_fit = params_fit.tolist()
-
-            # evaluate harmonic motion model with nonlinear fit params
-            final_fit = self.harmonic_tbt_model(
-                n, *params_fit, return_ravel=False
-            )
-
-            # collect fitted params (tune, amplitudes and phases at BPMs)
-            tune = params_fit[0]
-            amps = _np.array(params_fit[1 : nbpms + 1])
-            phases_fit = _np.array(params_fit[-nbpms:])
-            residue = traj - final_fit
-
-            # store fitting data
-            fitting_data["tune" + label] = tune
-            fitting_data["amp" + label] = amps
-            fitting_data["phase" + label] = phases_fit
-            fitting_data["tune_err" + label] = params_error[0]
-            fitting_data["amp" + label + "_err"] = params_error[1 : nbpms + 1]
-            fitting_data["phase" + label + "_err"] = params_error[-nbpms:]
-            fitting_data["traj" + label + "_init_fit"] = initial_fit
-            fitting_data["traj" + label + "_final_fit"] = final_fit
-            fitting_data["fitting" + label + "_residue"] = residue
-
-            if not calc_optics:
-                self.fitting_data = fitting_data
-                return
-
-            if self.model_optics is None:
-                self._get_nominal_optics(tunes=(tunex + 49.0, tuney + 14.0))
-
-            beta_model = self.model_optics["beta" + label]
-
-            # fit beta-function & action from fitted amplitudes & nominal beta
-            beta_fit, action = self.calc_beta_and_action(amps, beta_model)
-            fitting_data["beta" + label] = beta_fit
-            # TODO: propagate amplitude errors to beta errors
-            fitting_data["action" + label] = action
-            # TODO: propagate amplitude errors to action error
-
-        self.fitting_data = fitting_data
-
-    def principal_components_analysis(self, calc_optics=True):
-        r"""Peform linear optics analysis Principal Components Analysis (PCA).
-
-        Calculates beta-functions and betatron phase-advance at the BPMs using
-        PCA.
-
-        PCA aims to identify principal axes along which the covariance
-        matrix of the data is diagonal. For betatron-dominated motion, there
-        are two pricipal components (cosine and sine modes) for each plane
-        (horizontal and vertical) that can be related to the betatron
-        functions and phase advance at the corresponding planes, as described
-        in refs [1,2].
-
-        For a beam history matrix X with with turn-by-turn samples along the
-        rows (nturns x nbpms), it can be shown (ref. [1]) that the principal
-        components diagonalizing the covariance matrix are the columns of the
-        spatial patterns matrix, V, where V is such that H = U S V.T. The
-        leading modes of the V matrix are the beatron modes [2].
-
-        In the language of Blind Source Separation, if the data matrix X can
-        be expressed as a linear mixture of uncorrelated source signals
-        arranged as the columns of matrix S, i.e. X = S A^T, then, using PCA,
-        the mixing matrix A can be identified with
-        A = V @ S.T / sqrt{nturns - 1}.
-        Acting on X with A's pseudo-inverse (the unmixing matrix) gives the
-        whitened, uncorrelated source signals S = U \sqrt{nturns - 1}, with
-        S.T @ S / (nturns - 1 ) = identity. This choice for the normalization
-        of mixing matrix and whitened sources follows scikit-learn's [2]
-        convention  and is compatible with the convention adopted in the
-        independent components analysis (ICA).
-
-        Args:
-            stackxy (bool, optional): stack hrizontal (x) and vertical (y)
-                trajectories and carry out analysis with nsamples x 320 history
-                matrix. Defaults to True. In this case, the leading 2 pairs of
-                SVD modes are associated with 4 dominant singular values,
-                which are identified with the horizontal and vertical betatron
-                modes.
-
-            planes (str, optional): "x", "y" or "xy". Analyze the horizontal,
-                the vertical or both planes one at a time. Defaults to "xy",
-                in which case the x and y planes will be analyzed seprately.
-                Not used if stackxy is True.
-
-            plot (bool, optional): whether to plot the analysis results
-                (beta-function and phase-advances). Defaults to True.
-
-            compare_meas2model (bool, optional): whether to plot a comparison
-                between the measured and nominal beta-functions and BPMs
-                phase-advance, as well as the beta-beating and phase-advance
-                errors. Defaults to True.
-
-        References:
-        [1] Wang, Chun-xi and Sajaev, Vadim and Yao, Chih-Yuan. Phase advance
-            and ${\beta}$ function measurements using model-independent
-            analysis. Phys. Rev. ST Accel. Beams. Vol 6, issue 10. DOI 10.1103/
-            PhysRevSTAB.6.104001
-
-        [2] Huang, X. Beam-Based Correction and Optimization for Accelerators,
-            Ch 5.2. CRC Press. 2020.
-
-        [3] Scikit-learn examples. "Blind Source Separation using FastICA".
-            https://scikit-learn.org/stable/auto_examples/decomposition/plot_ica_blind_source_separation.html#sphx-glr-auto-examples-decomposition-plot-ica-blind-source-separation-py
-        """
-        pca_data = dict()
-
-        traj = _np.concatenate((self.trajx, self.trajy), axis=1)
-        # perform PCA via SVD of history matrix
-        umat, svals, vtmat = self.calc_svd(traj, full_matrices=False)
-
-        # collect source signals and mixing matrix
-        signals = umat * _np.sqrt(traj.shape[0] - 1)  # data signals
-        mixing_matrix = vtmat.T @ _np.diag(svals)
-        mixing_matrix /= _np.sqrt(traj.shape[0] - 1)
-
-        # calulate tunes of the source signals
-        spec0, tunes0 = self.calc_spectrum(signals[:, 0], axis=0)
-        spec1, tunes1 = self.calc_spectrum(signals[:, 1], axis=0)
-        spec2, tunes2 = self.calc_spectrum(signals[:, 2], axis=0)
-        spec3, tunes3 = self.calc_spectrum(signals[:, 3], axis=0)
-
-        tune0 = tunes0[_np.argmax(_np.abs(spec0))]
-        tune1 = tunes1[_np.argmax(_np.abs(spec1))]
-        tune2 = tunes2[_np.argmax(_np.abs(spec2))]
-        tune3 = tunes3[_np.argmax(_np.abs(spec3))]
-
-        # identify which signal is which (x or y)
-        xidcs, yidcs = self.identify_modes_planes(
-            tunes=[tune0, tune1, tune2, tune3],
-            tunex=self.tunex,
-            tuney=self.tuney,
-        )
-
-        # extract betatron modes fom mixing matrix
-        xspatial_modes = mixing_matrix[:, xidcs]
-        xtemp_modes = signals[:, xidcs]
-
-        yspatial_modes = mixing_matrix[:, yidcs]
-        ytemp_modes = signals[:, yidcs]
-
-        # determine sin and cos modes temporal modes
-        # sin/cos temporal modes correspond to cos/sin spatial modes
-        # spatial modes are used for calc. optics
-        # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
-        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
-            sources=xtemp_modes,
-            plane="hor",
-        )
-        siny_idx, cosy_idx = self.identify_sin_cos_modes(
-            sources=ytemp_modes,
-            plane="ver",
-        )
-
-        sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
-        cos_temp_modex = xtemp_modes[:, cosx_idx]  # corresponds to
-        sin_spatial_modex = xspatial_modes[:, cosx_idx]  # sin/cos temp.
-        cos_spatial_modex = xspatial_modes[:, sinx_idx]
-
-        sin_temp_modey = ytemp_modes[:, siny_idx]
-        cos_temp_modey = ytemp_modes[:, cosy_idx]
-        sin_spatial_modey = yspatial_modes[:, cosy_idx]
-        cos_spatial_modey = yspatial_modes[:, siny_idx]
-
-        pca_data["singular_values"] = svals
-        pca_data["source_signals"] = signals
-        pca_data["mixing_matrix"] = mixing_matrix
-        pca_data["xidcs"] = xidcs
-        pca_data["yidcs"] = yidcs
-        pca_data["sin_spatial_modex"] = sin_spatial_modex
-        pca_data["cos_spatial_modex"] = cos_spatial_modex
-        pca_data["sin_temp_modex"] = sin_temp_modex
-        pca_data["cos_temp_modex"] = cos_temp_modex
-        pca_data["sin_spatial_modey"] = sin_spatial_modey
-        pca_data["cos_spatial_modey"] = cos_spatial_modey
-        pca_data["sin_temp_modey"] = sin_temp_modey
-        pca_data["cos_temp_modey"] = cos_temp_modey
-
-        if not calc_optics:
-            self.pca_data = pca_data
-            return
-
-        if self.model_optics is None:
-            tunes = self.tunex + 49.0, self.tuney + 14.0
-            self._get_nominal_optics(tunes)
-
-        betax_model = self.model_optics["betax"]
-        betay_model = self.model_optics["betay"]
-
-        # calculate beta function & phase from spatial betatron modes
-        betax, phasex = self.get_beta_and_phase_from_betatron_modes(
-            sin_spatial_modex[:160], cos_spatial_modex[:160], betax_model
-        )
-        betay, phasey = self.get_beta_and_phase_from_betatron_modes(
-            sin_spatial_modey[160:], cos_spatial_modey[160:], betay_model
-        )
-
-        # calculate signal variance
-        signalx = _np.sqrt(_np.sum(svals[xidcs] ** 2))
-        signaly = _np.sqrt(_np.sum(svals[yidcs] ** 2))
-        # and signal noise
-        noise = _np.sqrt(_np.sum(svals[3:] ** 2))
-        snrx, snry = signalx / noise, signaly / noise
-
-        # calculate error bars as in Appendix A of
-        # Wang, Chun-xi and Sajaev, Vadim and Yao, Chih-Yuan. Phase advance
-        # and ${\beta}$ function measurements using model-independent
-        # analysis. Phys. Rev. ST Accel. Beams. Vol 6, issue 10.
-        # DOI 10.1103/PhysRevSTAB.6.104001
-
-        nrsamples = self.nrsamples_pre + self.nrsamples_post
-        phasex_error = 1 / snrx / _np.sqrt(nrsamples)
-        phasex_error *= _np.sqrt(betax_model.mean() / 2 / betax_model)
-        betax_error = 2 * betax_model * phasex_error
-
-        phasey_error = 1 / snry / _np.sqrt(nrsamples)
-        phasey_error *= _np.sqrt(betay_model.mean() / 2 / betay_model)
-        betay_error = 2 * betay_model * phasey_error
-
-        pca_data["betax"] = betax
-        pca_data["betay"] = betay
-        pca_data["phasex"] = phasex
-        pca_data["phasey"] = phasey
-        pca_data["snrx"] = snrx
-        pca_data["snry"] = snry
-        pca_data["betax_err"] = betax_error
-        pca_data["betay_err"] = betay_error
-        pca_data["phasex_err"] = phasex_error
-        pca_data["phasex_err"] = phasey_error
-        self.pca_data = pca_data
-
-    def identify_modes_planes(self, tunes, tunex, tuney):
-        """Identify the x and y betatron modes idcs in PCA/ICA decomposition.
-
-        When calculating the mixing matrix via PCA or ICA, the hor. and ver.
-        betatron modes need the be determined. PCA sorts the modes with
-        increasing variance (singular values), while ICA sorts the modes
-        arbitrairly. By calculating the tune of the source signals
-        corresponding to a given betatron mode and comparing it to the
-        reference horizontal and vertical tunes, the hortizontal and vertical
-        beatron modes can be identified.
-
-        Args:
-            tunes (list, tuple): calculated tunes for the candidate modes
-            tunex (float): hor. tune
-            tuney (float): ver. tune
-
-        Returns:
-            xidcs, yidcs: arrays containig the hor./ver. modes indices for PCA/
-                ICA decompositions.
-        """
-        tunes = _np.array(tunes)[None, :]
-        diff = _np.array([tunex, tuney])[:, None] - tunes
-        idcs = _np.argmin(_np.abs(diff), axis=0).astype(bool)
-        xidcs = _np.argwhere(~idcs).squeeze()
-        yidcs = _np.argwhere(idcs).squeeze()
-        return xidcs, yidcs
-
-    def identify_sin_cos_modes(self, sources=None, plane="hor"):
-        """Identify which TEMPORAl modes are sin/cos modes."""
-        if plane.lower() == "hor":
-            init, fin = self.trajx_turns_slice
-            tune = self.tunex
-        else:
-            init, fin = self.trajy_turns_slice
-            tune = self.tuney
-
-        n = _np.arange(fin-init)
-        sin = _np.sin(2 * _np.pi * tune * n)[:, None]
-        cos = _np.cos(2 * _np.pi * tune * n)[:, None]
-        ref = _np.concatenate((sin, cos), axis=1)
-        corr = sources[init:fin].T @ ref
-        idcs = _np.abs(corr).argmax(axis=0)
-        sin_mode_idx = idcs[0]
-        cos_mode_idx = idcs[1]
-        return sin_mode_idx, cos_mode_idx
-
-    def independent_components_analysis(
-        self,
-        n_components=4,
-        calc_optics=True,
-        **kwargs
-    ):
-        r"""Peforms Independent Components Analysis (ICA).
-
-        Calculates beta-functions and betatron phase-advance at the BPMs using
-        ICA.
-
-        ICA aims to identify the linear transformation (unmixing matrix)
-        revealing statistically independent source signals. Just as in PCA,
-        the beatron motion sine and cosine modes can be used to calculate
-        beta-functions and BPMs phase advances.
-
-        While PCA aims to identify the linear transformation revealing
-        uncorrelated source signals, ICA seeks the transformation
-        revealing statistically independent signals, a requirement much
-        stronger than uncorrelatedness.
-
-        ICA often performs better at blind source separation for linear
-        mixtures of sinals with non-gaussian distributions, which is relevant
-        for when several source signals have similar variance. This method
-        thus is generally more robust at betatron motion identification when
-        there are contaminating signals, bad acquisitions or similar variance
-        between horizontal and vertical modes (partticularly relevant when
-        betatron coupling is significant).
-
-        ICA can be implemented with second-order blind source identification
-        (SOBI) [1], based on simultaneous diagonalization of the time-shifted
-        data covariance matrices or with information-theoretic
-        approaches seeking the maximization of the statistical indpendence of
-        the estimated source signals [2]. We use the latter, as implemented in
-        scikit-learn's FastICA [3,4].
-
-        The variance convention is the same as in PCA analysis: whiten source
-        signals, with the mixing matrix containing the modes energy/variance
-        [4].
-
-        Args:
-            n_components (int, optional): number of independent components to
-            decompose the data
-
-            plot (bool, optiional): whether to plot the analysis results.
-            Defaults to True
-
-            compare_meas2model (bool, optional): whether to plot measured and
-            nominal beta-functions and BPMs phase-advance, as well as
-            beta-beting and phase-advance errors or plot only beta-beating and
-            phase-advance-errors. Defaults to True
-
-        References:
-
-        [1] Huang, X. Beam-Based Correction and Optimization for Accelerators,
-            Section 5.2.3. CRC Press. 2020.
-
-        [2] A. Hyvärinen, E. Oja. Independent component analysis: algorithms
-            and applications. Neural Networks. Volume 13, Issues 4-5, 2000,
-            Pages 411-430, https://doi.org/10.1016/S0893-6080(00)00026-5.
-
-        [3] scikit-learn.decomposition.FastICA documentation.
-            https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.FastICA.html
-
-        [4] Scikit-learn examples. "Blind Source Separation using FastICA"
-            https://scikit-learn.org/stable/auto_examples/decomposition/plot_ica_blind_source_separation.html#sphx-glr-auto-examples-decomposition-plot-ica-blind-source-separation-py
-        """
-        ica_data = dict()
-
-        traj = _np.concatenate((self.trajx, self.trajy), axis=1)
-
-        ica = _FastICA(
-            n_components=n_components, **kwargs
-        )
-
-        # collect source signals & mixing matrix
-        signals = ica.fit_transform(traj)
-        mixing_matrix = ica.mixing_
-
-        # determine betatron modes from mixing matrix
-        # largest variance should be contained in the betatron modes
-        # 4 modes = 2 modes for hor. & ver. planes, each
-        idcs = _np.argsort(_np.std(mixing_matrix, axis=0))[-4:]
-        betatron_temp_modes = signals[:, idcs]
-        betatron_spatial_modes = mixing_matrix[:, idcs]
-
-        # calulate tunes of the source signals
-        spec0, tunes0 = self.calc_spectrum(betatron_temp_modes[:, 0], axis=0)
-        spec1, tunes1 = self.calc_spectrum(betatron_temp_modes[:, 1], axis=0)
-        spec2, tunes2 = self.calc_spectrum(betatron_temp_modes[:, 2], axis=0)
-        spec3, tunes3 = self.calc_spectrum(betatron_temp_modes[:, 3], axis=0)
-
-        tune0 = tunes0[_np.argmax(_np.abs(spec0))]
-        tune1 = tunes1[_np.argmax(_np.abs(spec1))]
-        tune2 = tunes2[_np.argmax(_np.abs(spec2))]
-        tune3 = tunes3[_np.argmax(_np.abs(spec3))]
-
-        # identify which signal is which (x or y)
-        xidcs, yidcs = self.identify_modes_planes(
-            tunes=[tune0, tune1, tune2, tune3],
-            tunex=self.tunex,
-            tuney=self.tuney,
-        )
-
-        # extract betatron modes fom mixing matrix
-        xspatial_modes = betatron_spatial_modes[:, xidcs]
-        xtemp_modes = betatron_temp_modes[:, xidcs]
-
-        yspatial_modes = betatron_spatial_modes[:, yidcs]
-        ytemp_modes = betatron_temp_modes[:, yidcs]
-
-        # determine sin and cos modes temporal modes
-        # sin/cos temporal modes correspond to cos/sin spatial modes
-        # spatial modes are used for calc. optics
-        # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
-        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
-            sources=xtemp_modes, plane="hor",
-        )
-        siny_idx, cosy_idx = self.identify_sin_cos_modes(
-            sources=ytemp_modes, plane="ver",
-        )
-
-        sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
-        cos_temp_modex = xtemp_modes[:, cosx_idx]  # corresponds to
-        sin_spatial_modex = xspatial_modes[:, cosx_idx]  # sin/cos temp.
-        cos_spatial_modex = xspatial_modes[:, sinx_idx]
-
-        sin_temp_modey = ytemp_modes[:, siny_idx]
-        cos_temp_modey = ytemp_modes[:, cosy_idx]
-        sin_spatial_modey = yspatial_modes[:, cosy_idx]
-        cos_spatial_modey = yspatial_modes[:, siny_idx]
-
-        ica_data["source_signals"] = signals
-        ica_data["mixing_matrix"] = mixing_matrix
-        ica_data["betatron_temp_modes"] = betatron_temp_modes
-        ica_data["betatron_spatial_modes"] = betatron_spatial_modes
-        ica_data["xidcs"] = xidcs
-        ica_data["yidcs"] = yidcs
-        ica_data["sin_spatial_modex"] = sin_spatial_modex
-        ica_data["cos_spatial_modex"] = cos_spatial_modex
-        ica_data["sin_temp_modex"] = sin_temp_modex
-        ica_data["cos_temp_modex"] = cos_temp_modex
-        ica_data["sin_spatial_modey"] = sin_spatial_modey
-        ica_data["cos_spatial_modey"] = cos_spatial_modey
-        ica_data["sin_temp_modey"] = sin_temp_modey
-        ica_data["cos_temp_modey"] = cos_temp_modey
-
-        if not calc_optics:
-            self.ica_data = ica_data
-            return
-
-        if self.model_optics is None:
-            tunes = self.tunex + 49.0, self.tuney + 14.0
-            self._get_nominal_optics(tunes)
-
-        betax_model = self.model_optics["betax"]
-        betay_model = self.model_optics["betay"]
-
-        # calculate beta function & phase from spatial betatron modes
-        betax, phasex = self.get_beta_and_phase_from_betatron_modes(
-            sin_spatial_modex[:160], cos_spatial_modex[:160], betax_model
-        )
-        betay, phasey = self.get_beta_and_phase_from_betatron_modes(
-            sin_spatial_modey[160:], cos_spatial_modey[160:], betay_model
-        )
-
-        # save results
-        ica_data["betax"] = betax
-        ica_data["betay"] = betay
-        ica_data["phasex"] = phasex
-        ica_data["phasey"] = phasey
-        # TODO: error bars can be calculated similarly to PCA's case
-        # however, variance is not explictly available as singular values
-        # it must be extracted from the spatial modes.
-        self.ica_data = ica_data
-
     def equilibrium_params_analysis(self):
         """."""
         raise NotImplementedError
 
-    # plotting methods
+    # -------------------- plotting methods --------------------
+
     def plot_trajs_spectrum(
         self, bpm_index=0, trajx=None, trajy=None, title=""
     ):
@@ -1733,6 +1198,516 @@ class TbTDataAnalysis(MeasureTbTData):
         fig.supxlabel("BPM index")
         fig.tight_layout()
         _mplt.show()
+
+    # ------------------ main analysis methods ------------------
+
+    def _harmonic_analysis(self, calc_optics=True, guess_tunes=False):
+        r"""Linear optics analysis using sinusoidal model for TbT data.
+
+        TbT motion at the i-th turn and j-th BPM  in the timescale of less
+        than $\nu^{-1}$ turns reads
+
+            $$ x_{ij} = A_j \sin (2 \pi \nu i + \phi_j) $$.
+
+        The betatron tune $\nu$ and the amplitudes $A_j$ and phases $\phi_j$
+        are fitted at each BPM.
+
+        Phase-advance between adjacent BPMs is calulated from the fitted BPM
+        phase $\phi_j$. The betatron action $J$ is determined from the fitted
+        amplitudes $A_j$ and the nominal beta-function as in  eq. (9) of ref.
+        [1]. Fitting of beta-functions from the calculated action and
+        fitted amplitudes.
+
+
+        Args:
+            calc_optics (bool, optional): whether to calculate the optics
+                parameters. Defaults to True.
+            guess_tunes (bool, optional): whether to use the initial guess for
+                the tunes from the data DFT or use the measured tunes.
+                Defaults to True.
+
+        References:
+        [1] X.R. Resende, M.B. Alves, L. Liu, and F.H. de Sá, “Equilibrium and
+            Nonlinear Beam Dynamics Parameters From Sirius Turn-by-Turn BPM
+            Data”, in Proc. IPAC'21, Campinas, SP, Brazil, May 2021, pp.
+            1935-1938. doi:10.18429/JACoW-IPAC2021-TUPAB219
+
+        [2] Huang, X. Beam-based correction and optimization for accelerators.
+            Section 5.1. CRC Press, 2020.
+        """
+        if guess_tunes:
+            tunex, tuney = self._guess_tune_from_dft()
+        else:
+            tunex, tuney = self.tunex, self.tuney
+
+        fitting_data = dict()
+        for pinger in self.params.pingers2kick:
+            if pinger == "h":
+                from_turn2turn = self.trajx_turns_slice
+                turns_slice = slice(
+                    from_turn2turn[0], from_turn2turn[1] + 1, 1
+                )
+                traj = self.trajx[turns_slice, :].copy()
+                tune = tunex
+                label = "x"
+            else:
+                from_turn2turn = self.trajy_turns_slice
+                turns_slice = slice(
+                    from_turn2turn[0], from_turn2turn[1] + 1, 1
+                )
+                traj = self.trajy[turns_slice, :].copy()
+                tune = tuney
+                label = "y"
+
+            # TODO: adapt turns selection to grant integer nr of cycles
+            nbpms = traj.shape[-1]
+
+            # get initial guess of amplitudes and phases with linear fit
+            fourier = self._get_fourier_components(traj, tune)
+            amps, phases = self._get_amplitude_phase(fourier)
+            params_guess = _np.concatenate(([tune], amps, phases)).tolist()
+
+            # evaluate harmonic motion model with initial guess for params
+            n = self._get_independent_variables(from_turn2turn, nbpms)
+            initial_fit = self.harmonic_tbt_model(
+                n, *params_guess, return_ravel=False
+            )
+
+            # perform nonlinear fit to refine search for params
+            params_fit, params_error = self.fit_harmonic_model(
+                from_turn2turn, traj, *params_guess
+            )
+            params_fit = params_fit.tolist()
+
+            # evaluate harmonic motion model with nonlinear fit params
+            final_fit = self.harmonic_tbt_model(
+                n, *params_fit, return_ravel=False
+            )
+
+            # collect fitted params (tune, amplitudes and phases at BPMs)
+            tune = params_fit[0]
+            amps = _np.array(params_fit[1 : nbpms + 1])
+            phases_fit = _np.array(params_fit[-nbpms:])
+            residue = traj - final_fit
+
+            # store fitting data
+            fitting_data["tune" + label] = tune
+            fitting_data["amp" + label] = amps
+            fitting_data["phase" + label] = phases_fit
+            fitting_data["tune_err" + label] = params_error[0]
+            fitting_data["amp" + label + "_err"] = params_error[1 : nbpms + 1]
+            fitting_data["phase" + label + "_err"] = params_error[-nbpms:]
+            fitting_data["traj" + label + "_init_fit"] = initial_fit
+            fitting_data["traj" + label + "_final_fit"] = final_fit
+            fitting_data["fitting" + label + "_residue"] = residue
+
+            if not calc_optics:
+                self.fitting_data = fitting_data
+                return
+
+            if self.model_optics is None:
+                self._get_nominal_optics(tunes=(tunex + 49.0, tuney + 14.0))
+
+            beta_model = self.model_optics["beta" + label]
+
+            # fit beta-function & action from fitted amplitudes & nominal beta
+            beta_fit, action = self.calc_beta_and_action(amps, beta_model)
+            fitting_data["beta" + label] = beta_fit
+            # TODO: propagate amplitude errors to beta errors
+            fitting_data["action" + label] = action
+            # TODO: propagate amplitude errors to action error
+
+        self.fitting_data = fitting_data
+
+    def _principal_components_analysis(self, calc_optics=True):
+        r"""Peform linear optics analysis Principal Components Analysis (PCA).
+
+        Calculates beta-functions and betatron phase-advance at the BPMs using
+        PCA.
+
+        PCA aims to identify principal axes along which the covariance
+        matrix of the data is diagonal. For betatron-dominated motion, there
+        are two pricipal components (cosine and sine modes) for each plane
+        (horizontal and vertical) that can be related to the betatron
+        functions and phase advance at the corresponding planes, as described
+        in refs [1,2].
+
+        For a beam history matrix X with with turn-by-turn samples along the
+        rows (nturns x nbpms), it can be shown (ref. [1]) that the principal
+        components diagonalizing the covariance matrix are the columns of the
+        spatial patterns matrix, V, where V is such that H = U S V.T. The
+        leading modes of the V matrix are the beatron modes [2].
+
+        In the language of Blind Source Separation, if the data matrix X can
+        be expressed as a linear mixture of uncorrelated source signals
+        arranged as the columns of matrix S, i.e. X = S A^T, then, using PCA,
+        the mixing matrix A can be identified with
+        A = V @ S.T / sqrt{nturns - 1}.
+        Acting on X with A's pseudo-inverse (the unmixing matrix) gives the
+        whitened, uncorrelated source signals S = U \sqrt{nturns - 1}, with
+        S.T @ S / (nturns - 1 ) = identity. This choice for the normalization
+        of mixing matrix and whitened sources follows scikit-learn's [2]
+        convention  and is compatible with the convention adopted in the
+        independent components analysis (ICA).
+
+        Args:
+            calc_optics (bool, optional): whether to calculate the optics
+                parameters. Defaults to True.
+
+        References:
+        [1] Wang, Chun-xi and Sajaev, Vadim and Yao, Chih-Yuan. Phase advance
+            and ${\beta}$ function measurements using model-independent
+            analysis. Phys. Rev. ST Accel. Beams. Vol 6, issue 10. DOI 10.1103/
+            PhysRevSTAB.6.104001
+
+        [2] Huang, X. Beam-Based Correction and Optimization for Accelerators,
+            Ch 5.2. CRC Press. 2020.
+
+        [3] Scikit-learn examples. "Blind Source Separation using FastICA".
+            https://scikit-learn.org/stable/auto_examples/decomposition/plot_ica_blind_source_separation.html#sphx-glr-auto-examples-decomposition-plot-ica-blind-source-separation-py
+        """
+        pca_data = dict()
+
+        traj = _np.concatenate((self.trajx, self.trajy), axis=1)
+        # perform PCA via SVD of history matrix
+        umat, svals, vtmat = self.calc_svd(traj, full_matrices=False)
+
+        # collect source signals and mixing matrix
+        signals = umat * _np.sqrt(traj.shape[0] - 1)  # data signals
+        mixing_matrix = vtmat.T @ _np.diag(svals)
+        mixing_matrix /= _np.sqrt(traj.shape[0] - 1)
+
+        # calulate tunes of the source signals
+        spec0, tunes0 = self.calc_spectrum(signals[:, 0], axis=0)
+        spec1, tunes1 = self.calc_spectrum(signals[:, 1], axis=0)
+        spec2, tunes2 = self.calc_spectrum(signals[:, 2], axis=0)
+        spec3, tunes3 = self.calc_spectrum(signals[:, 3], axis=0)
+
+        tune0 = tunes0[_np.argmax(_np.abs(spec0))]
+        tune1 = tunes1[_np.argmax(_np.abs(spec1))]
+        tune2 = tunes2[_np.argmax(_np.abs(spec2))]
+        tune3 = tunes3[_np.argmax(_np.abs(spec3))]
+
+        # identify which signal is which (x or y)
+        xidcs, yidcs = self.identify_modes_planes(
+            tunes=[tune0, tune1, tune2, tune3],
+            tunex=self.tunex,
+            tuney=self.tuney,
+        )
+
+        # extract betatron modes fom mixing matrix
+        xspatial_modes = mixing_matrix[:, xidcs]
+        xtemp_modes = signals[:, xidcs]
+
+        yspatial_modes = mixing_matrix[:, yidcs]
+        ytemp_modes = signals[:, yidcs]
+
+        # determine sin and cos modes temporal modes
+        # sin/cos temporal modes correspond to cos/sin spatial modes
+        # spatial modes are used for calc. optics
+        # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
+        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
+            sources=xtemp_modes,
+            plane="hor",
+        )
+        siny_idx, cosy_idx = self.identify_sin_cos_modes(
+            sources=ytemp_modes,
+            plane="ver",
+        )
+
+        sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
+        cos_temp_modex = xtemp_modes[:, cosx_idx]  # corresponds to
+        sin_spatial_modex = xspatial_modes[:, cosx_idx]  # sin/cos temp.
+        cos_spatial_modex = xspatial_modes[:, sinx_idx]
+
+        sin_temp_modey = ytemp_modes[:, siny_idx]
+        cos_temp_modey = ytemp_modes[:, cosy_idx]
+        sin_spatial_modey = yspatial_modes[:, cosy_idx]
+        cos_spatial_modey = yspatial_modes[:, siny_idx]
+
+        pca_data["singular_values"] = svals
+        pca_data["source_signals"] = signals
+        pca_data["mixing_matrix"] = mixing_matrix
+        pca_data["xidcs"] = xidcs
+        pca_data["yidcs"] = yidcs
+        pca_data["sin_spatial_modex"] = sin_spatial_modex
+        pca_data["cos_spatial_modex"] = cos_spatial_modex
+        pca_data["sin_temp_modex"] = sin_temp_modex
+        pca_data["cos_temp_modex"] = cos_temp_modex
+        pca_data["sin_spatial_modey"] = sin_spatial_modey
+        pca_data["cos_spatial_modey"] = cos_spatial_modey
+        pca_data["sin_temp_modey"] = sin_temp_modey
+        pca_data["cos_temp_modey"] = cos_temp_modey
+
+        if not calc_optics:
+            self.pca_data = pca_data
+            return
+
+        if self.model_optics is None:
+            tunes = self.tunex + 49.0, self.tuney + 14.0
+            self._get_nominal_optics(tunes)
+
+        betax_model = self.model_optics["betax"]
+        betay_model = self.model_optics["betay"]
+
+        # calculate beta function & phase from spatial betatron modes
+        betax, phasex = self.get_beta_and_phase_from_betatron_modes(
+            sin_spatial_modex[:160], cos_spatial_modex[:160], betax_model
+        )
+        betay, phasey = self.get_beta_and_phase_from_betatron_modes(
+            sin_spatial_modey[160:], cos_spatial_modey[160:], betay_model
+        )
+
+        # calculate signal variance
+        signalx = _np.sqrt(_np.sum(svals[xidcs] ** 2))
+        signaly = _np.sqrt(_np.sum(svals[yidcs] ** 2))
+        # and signal noise
+        noise = _np.sqrt(_np.sum(svals[3:] ** 2))
+        snrx, snry = signalx / noise, signaly / noise
+
+        # calculate error bars as in Appendix A of
+        # Wang, Chun-xi and Sajaev, Vadim and Yao, Chih-Yuan. Phase advance
+        # and ${\beta}$ function measurements using model-independent
+        # analysis. Phys. Rev. ST Accel. Beams. Vol 6, issue 10.
+        # DOI 10.1103/PhysRevSTAB.6.104001
+
+        nrsamples = self.nrsamples_pre + self.nrsamples_post
+        phasex_error = 1 / snrx / _np.sqrt(nrsamples)
+        phasex_error *= _np.sqrt(betax_model.mean() / 2 / betax_model)
+        betax_error = 2 * betax_model * phasex_error
+
+        phasey_error = 1 / snry / _np.sqrt(nrsamples)
+        phasey_error *= _np.sqrt(betay_model.mean() / 2 / betay_model)
+        betay_error = 2 * betay_model * phasey_error
+
+        pca_data["betax"] = betax
+        pca_data["betay"] = betay
+        pca_data["phasex"] = phasex
+        pca_data["phasey"] = phasey
+        pca_data["snrx"] = snrx
+        pca_data["snry"] = snry
+        pca_data["betax_err"] = betax_error
+        pca_data["betay_err"] = betay_error
+        pca_data["phasex_err"] = phasex_error
+        pca_data["phasex_err"] = phasey_error
+        self.pca_data = pca_data
+
+    def _independent_components_analysis(
+        self,
+        n_components=4,
+        calc_optics=True,
+        **kwargs
+    ):
+        r"""Peforms Independent Components Analysis (ICA).
+
+        Calculates beta-functions and betatron phase-advance at the BPMs using
+        ICA.
+
+        ICA aims to identify the linear transformation (unmixing matrix)
+        revealing statistically independent source signals. Just as in PCA,
+        the beatron motion sine and cosine modes can be used to calculate
+        beta-functions and BPMs phase advances.
+
+        While PCA aims to identify the linear transformation revealing
+        uncorrelated source signals, ICA seeks the transformation
+        revealing statistically independent signals, a requirement much
+        stronger than uncorrelatedness.
+
+        ICA often performs better at blind source separation for linear
+        mixtures of sinals with non-gaussian distributions, which is relevant
+        for when several source signals have similar variance. This method
+        thus is generally more robust at betatron motion identification when
+        there are contaminating signals, bad acquisitions or similar variance
+        between horizontal and vertical modes (partticularly relevant when
+        betatron coupling is significant).
+
+        ICA can be implemented with second-order blind source identification
+        (SOBI) [1], based on simultaneous diagonalization of the time-shifted
+        data covariance matrices or with information-theoretic
+        approaches seeking the maximization of the statistical indpendence of
+        the estimated source signals [2]. We use the latter, as implemented in
+        scikit-learn's FastICA [3,4].
+
+        The variance convention is the same as in PCA analysis: whiten source
+        signals, with the mixing matrix containing the modes energy/variance
+        [4].
+
+        Args:
+            n_components (int, optional): number of independent components to
+                decompose the data.
+            calc_optics (bool, optional): whether to calculate the optics
+                parameters. Defaults to True.
+            **kwargs: keyword arguments passed to FastICA constructor.
+
+        References:
+
+        [1] Huang, X. Beam-Based Correction and Optimization for Accelerators,
+            Section 5.2.3. CRC Press. 2020.
+
+        [2] A. Hyvärinen, E. Oja. Independent component analysis: algorithms
+            and applications. Neural Networks. Volume 13, Issues 4-5, 2000,
+            Pages 411-430, https://doi.org/10.1016/S0893-6080(00)00026-5.
+
+        [3] scikit-learn.decomposition.FastICA documentation.
+            https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.FastICA.html
+
+        [4] Scikit-learn examples. "Blind Source Separation using FastICA"
+            https://scikit-learn.org/stable/auto_examples/decomposition/plot_ica_blind_source_separation.html#sphx-glr-auto-examples-decomposition-plot-ica-blind-source-separation-py
+        """
+        ica_data = dict()
+
+        traj = _np.concatenate((self.trajx, self.trajy), axis=1)
+
+        ica = _FastICA(n_components=n_components, **kwargs)
+
+        # collect source signals & mixing matrix
+        signals = ica.fit_transform(traj)
+        mixing_matrix = ica.mixing_
+
+        # determine betatron modes from mixing matrix
+        # largest variance should be contained in the betatron modes
+        # 4 modes = 2 modes for hor. & ver. planes, each
+        idcs = _np.argsort(_np.std(mixing_matrix, axis=0))[-4:]
+        betatron_temp_modes = signals[:, idcs]
+        betatron_spatial_modes = mixing_matrix[:, idcs]
+
+        # calulate tunes of the source signals
+        spec0, tunes0 = self.calc_spectrum(betatron_temp_modes[:, 0], axis=0)
+        spec1, tunes1 = self.calc_spectrum(betatron_temp_modes[:, 1], axis=0)
+        spec2, tunes2 = self.calc_spectrum(betatron_temp_modes[:, 2], axis=0)
+        spec3, tunes3 = self.calc_spectrum(betatron_temp_modes[:, 3], axis=0)
+
+        tune0 = tunes0[_np.argmax(_np.abs(spec0))]
+        tune1 = tunes1[_np.argmax(_np.abs(spec1))]
+        tune2 = tunes2[_np.argmax(_np.abs(spec2))]
+        tune3 = tunes3[_np.argmax(_np.abs(spec3))]
+
+        # identify which signal is which (x or y)
+        xidcs, yidcs = self.identify_modes_planes(
+            tunes=[tune0, tune1, tune2, tune3],
+            tunex=self.tunex,
+            tuney=self.tuney,
+        )
+
+        # extract betatron modes fom mixing matrix
+        xspatial_modes = betatron_spatial_modes[:, xidcs]
+        xtemp_modes = betatron_temp_modes[:, xidcs]
+
+        yspatial_modes = betatron_spatial_modes[:, yidcs]
+        ytemp_modes = betatron_temp_modes[:, yidcs]
+
+        # determine sin and cos modes temporal modes
+        # sin/cos temporal modes correspond to cos/sin spatial modes
+        # spatial modes are used for calc. optics
+        # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
+        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
+            sources=xtemp_modes, plane="hor",
+        )
+        siny_idx, cosy_idx = self.identify_sin_cos_modes(
+            sources=ytemp_modes, plane="ver",
+        )
+
+        sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
+        cos_temp_modex = xtemp_modes[:, cosx_idx]  # corresponds to
+        sin_spatial_modex = xspatial_modes[:, cosx_idx]  # sin/cos temp.
+        cos_spatial_modex = xspatial_modes[:, sinx_idx]
+
+        sin_temp_modey = ytemp_modes[:, siny_idx]
+        cos_temp_modey = ytemp_modes[:, cosy_idx]
+        sin_spatial_modey = yspatial_modes[:, cosy_idx]
+        cos_spatial_modey = yspatial_modes[:, siny_idx]
+
+        ica_data["source_signals"] = signals
+        ica_data["mixing_matrix"] = mixing_matrix
+        ica_data["betatron_temp_modes"] = betatron_temp_modes
+        ica_data["betatron_spatial_modes"] = betatron_spatial_modes
+        ica_data["xidcs"] = xidcs
+        ica_data["yidcs"] = yidcs
+        ica_data["sin_spatial_modex"] = sin_spatial_modex
+        ica_data["cos_spatial_modex"] = cos_spatial_modex
+        ica_data["sin_temp_modex"] = sin_temp_modex
+        ica_data["cos_temp_modex"] = cos_temp_modex
+        ica_data["sin_spatial_modey"] = sin_spatial_modey
+        ica_data["cos_spatial_modey"] = cos_spatial_modey
+        ica_data["sin_temp_modey"] = sin_temp_modey
+        ica_data["cos_temp_modey"] = cos_temp_modey
+
+        if not calc_optics:
+            self.ica_data = ica_data
+            return
+
+        if self.model_optics is None:
+            tunes = self.tunex + 49.0, self.tuney + 14.0
+            self._get_nominal_optics(tunes)
+
+        betax_model = self.model_optics["betax"]
+        betay_model = self.model_optics["betay"]
+
+        # calculate beta function & phase from spatial betatron modes
+        betax, phasex = self.get_beta_and_phase_from_betatron_modes(
+            sin_spatial_modex[:160], cos_spatial_modex[:160], betax_model
+        )
+        betay, phasey = self.get_beta_and_phase_from_betatron_modes(
+            sin_spatial_modey[160:], cos_spatial_modey[160:], betay_model
+        )
+
+        # save results
+        ica_data["betax"] = betax
+        ica_data["betay"] = betay
+        ica_data["phasex"] = phasex
+        ica_data["phasey"] = phasey
+        # TODO: error bars can be calculated similarly to PCA's case
+        # however, variance is not explictly available as singular values
+        # it must be extracted from the spatial modes.
+        self.ica_data = ica_data
+
+    # -------------------- auxiliary methods --------------------
+
+    def _identify_modes_planes(self, tunes, tunex, tuney):
+        """Identify the x and y betatron modes idcs in PCA/ICA decomposition.
+
+        When calculating the mixing matrix via PCA or ICA, the hor. and ver.
+        betatron modes need the be determined. PCA sorts the modes with
+        increasing variance (singular values), while ICA sorts the modes
+        arbitrairly. By calculating the tune of the source signals
+        corresponding to a given betatron mode and comparing it to the
+        reference horizontal and vertical tunes, the hortizontal and vertical
+        beatron modes can be identified.
+
+        Args:
+            tunes (list, tuple): calculated tunes for the candidate modes
+            tunex (float): hor. tune
+            tuney (float): ver. tune
+
+        Returns:
+            xidcs, yidcs: arrays containig the hor./ver. modes indices for PCA/
+                ICA decompositions.
+        """
+        tunes = _np.array(tunes)[None, :]
+        diff = _np.array([tunex, tuney])[:, None] - tunes
+        idcs = _np.argmin(_np.abs(diff), axis=0).astype(bool)
+        xidcs = _np.argwhere(~idcs).squeeze()
+        yidcs = _np.argwhere(idcs).squeeze()
+        return xidcs, yidcs
+
+    def _identify_sin_cos_modes(self, sources=None, plane="hor"):
+        """Identify which TEMPORAl modes are sin/cos modes."""
+        if plane.lower() == "hor":
+            init, fin = self.trajx_turns_slice
+            tune = self.tunex
+        else:
+            init, fin = self.trajy_turns_slice
+            tune = self.tuney
+
+        n = _np.arange(fin-init)
+        sin = _np.sin(2 * _np.pi * tune * n)[:, None]
+        cos = _np.cos(2 * _np.pi * tune * n)[:, None]
+        ref = _np.concatenate((sin, cos), axis=1)
+        corr = sources[init:fin].T @ ref
+        idcs = _np.abs(corr).argmax(axis=0)
+        sin_mode_idx = idcs[0]
+        cos_mode_idx = idcs[1]
+        return sin_mode_idx, cos_mode_idx
 
     def _guess_tune_from_dft(self):
         """."""
