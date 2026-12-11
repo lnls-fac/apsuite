@@ -786,8 +786,8 @@ class TbTDataAnalysis(MeasureTbTData):
         trajx = self.trajx if trajx is None else trajx
         trajy = self.trajy if trajy is None else trajy
 
-        trajx_spec, tunesx = self.calc_spectrum(trajx, fs=1)
-        trajy_spec, tunesy = self.calc_spectrum(trajy, fs=1)
+        trajx_spec, tunesx = self.calc_normalized_dft(trajx, fs=1)
+        trajy_spec, tunesy = self.calc_normalized_dft(trajy, fs=1)
 
         fig, axs = _mplt.subplots(2, 1, figsize=(12, 8))
 
@@ -930,13 +930,13 @@ class TbTDataAnalysis(MeasureTbTData):
     def plot_modal_analysis(self, method="PCA", **kwargs):
         """."""
         if self.pca_data is None:
-            self.principal_components_analysis(calc_optics=False)
+            self._principal_components_analysis(calc_optics=False)
         if method.lower() == "pca":
             data = self.pca_data
             u = data["source_signals"]
         elif method.lower() == "ica":
             if self.ica_data is None:
-                self.independent_components_analysis(
+                self._independent_components_analysis(
                     calc_optics=False, **kwargs
                 )
             data = self.ica_data
@@ -1378,10 +1378,10 @@ class TbTDataAnalysis(MeasureTbTData):
         mixing_matrix /= _np.sqrt(traj.shape[0] - 1)
 
         # calulate tunes of the source signals
-        spec0, tunes0 = self.calc_spectrum(signals[:, 0], axis=0)
-        spec1, tunes1 = self.calc_spectrum(signals[:, 1], axis=0)
-        spec2, tunes2 = self.calc_spectrum(signals[:, 2], axis=0)
-        spec3, tunes3 = self.calc_spectrum(signals[:, 3], axis=0)
+        spec0, tunes0 = self.calc_normalized_dft(signals[:, 0], axis=0)
+        spec1, tunes1 = self.calc_normalized_dft(signals[:, 1], axis=0)
+        spec2, tunes2 = self.calc_normalized_dft(signals[:, 2], axis=0)
+        spec3, tunes3 = self.calc_normalized_dft(signals[:, 3], axis=0)
 
         tune0 = tunes0[_np.argmax(_np.abs(spec0))]
         tune1 = tunes1[_np.argmax(_np.abs(spec1))]
@@ -1389,7 +1389,7 @@ class TbTDataAnalysis(MeasureTbTData):
         tune3 = tunes3[_np.argmax(_np.abs(spec3))]
 
         # identify which signal is which (x or y)
-        xidcs, yidcs = self.identify_modes_planes(
+        xidcs, yidcs = self._identify_modes_planes(
             tunes=[tune0, tune1, tune2, tune3],
             tunex=self.tunex,
             tuney=self.tuney,
@@ -1406,11 +1406,11 @@ class TbTDataAnalysis(MeasureTbTData):
         # sin/cos temporal modes correspond to cos/sin spatial modes
         # spatial modes are used for calc. optics
         # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
-        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
+        sinx_idx, cosx_idx = self._identify_sin_cos_modes(
             sources=xtemp_modes,
             plane="hor",
         )
-        siny_idx, cosy_idx = self.identify_sin_cos_modes(
+        siny_idx, cosy_idx = self._identify_sin_cos_modes(
             sources=ytemp_modes,
             plane="ver",
         )
@@ -1489,7 +1489,7 @@ class TbTDataAnalysis(MeasureTbTData):
         pca_data["betax_err"] = betax_error
         pca_data["betay_err"] = betay_error
         pca_data["phasex_err"] = phasex_error
-        pca_data["phasex_err"] = phasey_error
+        pca_data["phasey_err"] = phasey_error
         self.pca_data = pca_data
 
     def _independent_components_analysis(
@@ -1572,10 +1572,18 @@ class TbTDataAnalysis(MeasureTbTData):
         betatron_spatial_modes = mixing_matrix[:, idcs]
 
         # calulate tunes of the source signals
-        spec0, tunes0 = self.calc_spectrum(betatron_temp_modes[:, 0], axis=0)
-        spec1, tunes1 = self.calc_spectrum(betatron_temp_modes[:, 1], axis=0)
-        spec2, tunes2 = self.calc_spectrum(betatron_temp_modes[:, 2], axis=0)
-        spec3, tunes3 = self.calc_spectrum(betatron_temp_modes[:, 3], axis=0)
+        spec0, tunes0 = self.calc_normalized_dft(
+            betatron_temp_modes[:, 0], axis=0
+        )
+        spec1, tunes1 = self.calc_normalized_dft(
+            betatron_temp_modes[:, 1], axis=0
+        )
+        spec2, tunes2 = self.calc_normalized_dft(
+            betatron_temp_modes[:, 2], axis=0
+        )
+        spec3, tunes3 = self.calc_normalized_dft(
+            betatron_temp_modes[:, 3], axis=0
+        )
 
         tune0 = tunes0[_np.argmax(_np.abs(spec0))]
         tune1 = tunes1[_np.argmax(_np.abs(spec1))]
@@ -1583,7 +1591,7 @@ class TbTDataAnalysis(MeasureTbTData):
         tune3 = tunes3[_np.argmax(_np.abs(spec3))]
 
         # identify which signal is which (x or y)
-        xidcs, yidcs = self.identify_modes_planes(
+        xidcs, yidcs = self._identify_modes_planes(
             tunes=[tune0, tune1, tune2, tune3],
             tunex=self.tunex,
             tuney=self.tuney,
@@ -1600,10 +1608,10 @@ class TbTDataAnalysis(MeasureTbTData):
         # sin/cos temporal modes correspond to cos/sin spatial modes
         # spatial modes are used for calc. optics
         # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
-        sinx_idx, cosx_idx = self.identify_sin_cos_modes(
+        sinx_idx, cosx_idx = self._identify_sin_cos_modes(
             sources=xtemp_modes, plane="hor",
         )
-        siny_idx, cosy_idx = self.identify_sin_cos_modes(
+        siny_idx, cosy_idx = self._identify_sin_cos_modes(
             sources=ytemp_modes, plane="ver",
         )
 
@@ -1714,7 +1722,7 @@ class TbTDataAnalysis(MeasureTbTData):
         tune_guesses = list()
         for plane in "xy":
             traj = self.trajx if plane == "x" else self.trajy
-            traj_dft, tune = self.calc_spectrum(traj, fs=1, axis=0)
+            traj_dft, tune = self.calc_normalized_dft(traj, fs=1, axis=0)
             tunes = tune[:, None] * _np.ones(traj.shape[-1])[None, :]
             peak_idcs = _np.abs(traj_dft).argmax(axis=0)
             tune_peaks = [
