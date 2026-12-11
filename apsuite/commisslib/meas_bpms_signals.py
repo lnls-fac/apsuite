@@ -95,9 +95,12 @@ class AcqBPMsSignals(_BaseClass):
     BPM_TRIGGER = "SI-Fam:TI-BPM"
     PSM_TRIGGER = "SI-Fam:TI-BPM-PsMtm"
 
-    def __init__(self, isonline=True, ispost_mortem=False, bpmnames=None):
+    def __init__(
+        self, isonline=True, ispost_mortem=False, bpmnames=None, params=None
+        ):
         """."""
-        super().__init__(params=AcqBPMsSignalsParams(), isonline=isonline)
+        params = AcqBPMsSignalsParams() if params is None else params
+        super().__init__(params=params, isonline=isonline)
         self._ispost_mortem = ispost_mortem
 
         if self.isonline:
