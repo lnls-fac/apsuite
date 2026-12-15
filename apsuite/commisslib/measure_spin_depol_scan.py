@@ -298,23 +298,21 @@ class MeasureTuneScanParams(ParamsBaseClass):
     def __init__(self):
         """."""
         super().__init__()
-        self.wait_time_change_tune = 40  # [s]
+        self.wait_time_change_tune = 15  # [s]
         self.wait_time_acq_data = 1.0  # [s]
-        self.nr_steps = 20
+        self.nr_steps = 21
         self.tunex_start = 0.14
         self.tunex_stop = 0.14
-        self.tuney_start = 0.19
-        self.tuney_stop = 0.23
-        self.change_tunex_error = 0.0
-        self.change_tuney_error = 0.0
-        self.bbbv_set0_gain = 0.9
-        self.bbbv_set0_phase = -170
+        self.tuney_start = 0.205
+        self.tuney_stop = 0.225
+        self.bbbv_set0_gain = 1.0
+        self.bbbv_set0_phase = 10
         self.bbbv_set1_gain = 0.1
-        self.bbbv_set1_phase = 10
-        self.bbbh_set0_gain = 1.0
-        self.bbbh_set0_phase = -50.0
-        self.bbbh_set1_gain = 1.0
-        self.bbbh_set1_phase = -50.0
+        self.bbbv_set1_phase = -170
+        self.bbbh_set0_gain = 0.8
+        self.bbbh_set0_phase = 130.0
+        self.bbbh_set1_gain = 0.8
+        self.bbbh_set1_phase = 130.0
 
     def __str__(self):
         """."""
@@ -330,8 +328,6 @@ class MeasureTuneScanParams(ParamsBaseClass):
         stg += ftmp('tuney_start', self.tuney_start, '')
         stg += ftmp('tuney_stop', self.tuney_stop, '')
         stg += ftmp('tuney_step', self.tuney_step, '(calculated)')
-        stg += ftmp('change_tunex_error', self.change_tunex_error, '')
-        stg += ftmp('change_tuney_error', self.change_tuney_error, '')
         stg += ftmp('bbbv_set0_gain', self.bbbv_set0_gain, '')
         stg += ftmp('bbbv_set0_phase', self.bbbv_set0_phase, '[deg]')
         stg += ftmp('bbbv_set1_gain', self.bbbv_set1_gain, '')
@@ -403,16 +399,18 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
 
         bbbh = self.devices['bbbh']
         bbbv = self.devices['bbbv']
-        tune_mon = self.devices['tune']
         currinfo = self.devices['currinfo']
 
         gtunesx = self.params.tunex_grid
         gtunesy = self.params.tuney_grid
 
-        # mechanism to compensate for magnet hysteresis. Not ideal, but
-        # should help to keep the tune close to the target value:
-        errx = self.params.change_tunex_error
-        erry = self.params.change_tuney_error
+        if not self.devices['tunecorr'].feedback_loop_state:
+            print('Tune feedback open. Close it before proceeding.')
+            self._stopevt.set()
+            acquisition_thread.join()
+            print('Exiting!')
+            return
+
         for i, (gtx, gty) in enumerate(zip(gtunesx, gtunesy)):  # noqa: B905
             freqx = gtx * bbbh.info.revolution_freq_nom / 1e3
             freqy = gty * bbbv.info.revolution_freq_nom / 1e3
@@ -429,7 +427,7 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
                 print('Scan stopped by the user. Exiting.')
                 break
 
-            dtunex, dtuney = self.change_tune(gtx, gty, errx=errx, erry=erry)
+            self.change_tune(gtx, gty)
 
             for _ in range(int(self.params.wait_time_change_tune)):
                 if self._stopevt.is_set():
@@ -445,29 +443,12 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
                     break
                 _time.sleep(1)
 
-            # Calculate the error in this iteration to try to compensate in
-            # next iteration. This is needed to try to mitigate the effect
-            # of magnet hysteresis, which can cause the tune to deviate
-            # from the target value, specially when changing the tune in
-            # large steps.
-            exn = (gtx - tune_mon.tunex) / dtunex if dtunex != 0 else 0
-            eyn = (gty - tune_mon.tuney) / dtuney if dtuney != 0 else 0
-            errx += exn * 0.5
-            erry += eyn * 0.5
-            # limit the error correction factor to avoid overcompensation:
-            errx = min(max(errx, -0.2), 0.2)
-            erry = min(max(erry, -0.2), 0.2)
-            print(
-                f'    error (now): {errx:.2f}, {erry:.2f} '
-                + f'({exn:.2f}, {eyn:.2f})'
-            )
-
         print('Scan finished! Waiting for acquisition thread to finish.')
         self._stopevt.set()
         acquisition_thread.join()
         print('Done!')
 
-    def change_tune(self, tunex, tuney, errx=0.0, erry=0.0):
+    def change_tune(self, tunex, tuney):
         """Change the tune to the specified values.
 
             An error compensation can be applied, if requested.
@@ -475,15 +456,6 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
         Args:
             tunex (float): Target horizontal tune value.
             tuney (float): Target vertical tune value.
-            errx (float, optional): Relative error compensation factor for
-                horizontal tune. Defaults to 0.0.
-            erry (float, optional): Relative error compensation factor for
-                vertical tune. Defaults to 0.0.
-
-        Returns:
-            tunex, tuney: A tuple containing the change in horizontal tune
-                variation (dtunex) and vertical tune variation (dtuney)
-                applied to achieve the target tune values.
 
         """
         bbbh = self.devices['bbbh']
@@ -493,12 +465,6 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
 
         freqx = tunex * bbbh.info.revolution_freq_nom / 1e3
         freqy = tuney * bbbv.info.revolution_freq_nom / 1e3
-
-        dtunex = tunex - tune_mon.tunex
-        dtuney = tuney - tune_mon.tuney
-        # compensate error from previous iteration:
-        dtunex *= 1 + errx
-        dtuney *= 1 + erry
 
         tune_mon.center_frequencyx = freqx
         tune_mon.center_frequencyy = freqy
@@ -528,11 +494,8 @@ class MeasureTuneScan(_BaseMeasureSpinDepol):
         bbbh.coeffs.cmd_edit_apply()
         bbbv.coeffs.cmd_edit_apply()
 
-        tunecorr_dev.cmd_update_reference()
-        tunecorr_dev.delta_tunex = dtunex
-        tunecorr_dev.delta_tuney = dtuney
-        tunecorr_dev.cmd_apply_delta()
-        return dtunex, dtuney
+        tunecorr_dev.ref_tunex = tunex
+        tunecorr_dev.ref_tuney = tuney
 
     def _get_data_thread(self):
         """."""
