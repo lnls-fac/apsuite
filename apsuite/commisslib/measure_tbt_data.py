@@ -10,14 +10,18 @@ import numpy as _np
 import pyaccel as _pa
 from pymodels import si as _si
 from scipy.optimize import curve_fit as _curve_fit
-from siriuspy.devices import PowerSupplyPU as _PowerSupplyPU, \
-     Trigger as _Trigger
+from siriuspy.devices import (
+    PowerSupplyPU as _PowerSupplyPU,
+    Trigger as _Trigger,
+)
 from siriuspy.sofb.csdev import SOFBFactory
 from sklearn.decomposition import FastICA as _FastICA
 
 from ..optics_analysis import ChromCorr as _ChromCorr, TuneCorr as _TuneCorr
-from .meas_bpms_signals import AcqBPMsSignals as _AcqBPMsSignals, \
-    AcqBPMsSignalsParams as _AcqBPMsSignalsParams
+from .meas_bpms_signals import (
+    AcqBPMsSignals as _AcqBPMsSignals,
+    AcqBPMsSignalsParams as _AcqBPMsSignalsParams,
+)
 from ..utils import ThreadedMeasBaseClass as _ThreadBaseClass
 
 
@@ -27,15 +31,15 @@ class TbTDataParams(_AcqBPMsSignalsParams):
     def __init__(self):
         """."""
         super().__init__()
-        self.signals2acq = "XYS"
-        self.acq_rate = "TbT"
+        self.signals2acq = 'XYS'
+        self.acq_rate = 'TbT'
         self.nrpoints_before = 50
         self.nrpoints_after = 750
         self.restore_init_state = True
         self.do_pulse_evg = False
 
         self.mags_strength_rtol = 0.05
-        self._pingers2kick = ""  # 'h', 'v' or 'hv'
+        self._pingers2kick = ''  # 'h', 'v' or 'hv'
         self.hkick = 0  # [mrad]
         self.vkick = 0  # [mrad]
         self.trigpingh_delay_raw = 36802990  # defined @ 2024-05-21 mach. study
@@ -44,47 +48,47 @@ class TbTDataParams(_AcqBPMsSignalsParams):
 
     def __str__(self):
         """."""
-        stg = "BPMs & timing params\n"
-        stg += "\n"
+        stg = 'BPMs & timing params\n'
+        stg += '\n'
         stg += super().__str__()
-        ftmp = "{0:26s} = {1:9.6f}  {2:s}\n".format
-        dtmp = "{0:26s} = {1:9d}  {2:s}\n".format
-        stmp = "{0:26s} = {1:9}  {2:s}\n".format
-        stg += "\n"
+        ftmp = '{0:26s} = {1:9.6f}  {2:s}\n'.format
+        dtmp = '{0:26s} = {1:9d}  {2:s}\n'.format
+        stmp = '{0:26s} = {1:9}  {2:s}\n'.format
+        stg += '\n'
 
-        stg += "Pingers params\n"
-        stg += "\n"
-        stg += stmp("pingers2kick", self.pingers2kick, "")
-        stg += ftmp("magnets_timeout", self.magnets_timeout, "[s]")
-        stg += ftmp("mags_strength_rtol", self.mags_strength_rtol, "")
+        stg += 'Pingers params\n'
+        stg += '\n'
+        stg += stmp('pingers2kick', self.pingers2kick, '')
+        stg += ftmp('magnets_timeout', self.magnets_timeout, '[s]')
+        stg += ftmp('mags_strength_rtol', self.mags_strength_rtol, '')
         if self.hkick is None:
-            stg += stmp("hkick", "same", "(current value will not be changed)")
+            stg += stmp('hkick', 'same', '(current value will not be changed)')
         else:
-            stg += ftmp("hkick", self.hkick, "[mrad]")
+            stg += ftmp('hkick', self.hkick, '[mrad]')
 
         dly = self.trigpingh_delay_raw
         if dly is None:
             stg += stmp(
-                "trigpingh_delay_raw",
-                "same",
-                "(current value will not be changed)",
+                'trigpingh_delay_raw',
+                'same',
+                '(current value will not be changed)',
             )
         else:
-            stg += dtmp("trigpingh_delay_raw", dly, "")
+            stg += dtmp('trigpingh_delay_raw', dly, '')
         if self.vkick is None:
-            stg += stmp("vkick", "same", "(current value will not be changed)")
+            stg += stmp('vkick', 'same', '(current value will not be changed)')
         else:
-            stg += ftmp("vkick", self.vkick, "[mrad]")
+            stg += ftmp('vkick', self.vkick, '[mrad]')
         dly = self.trigpingv_delay_raw
         if dly is None:
             stg += stmp(
-                "trigpingv_delay_raw",
-                "same",
-                "(current value will not be changed)",
+                'trigpingv_delay_raw',
+                'same',
+                '(current value will not be changed)',
             )
         else:
-            stg += dtmp("trigpingv_delay_raw", dly, "")
-        stg += stmp("restore_init_state", self.restore_init_state, "")
+            stg += dtmp('trigpingv_delay_raw', dly, '')
+        stg += stmp('restore_init_state', self.restore_init_state, '')
         return stg
 
     @property
@@ -101,8 +105,8 @@ class TbTDataParams(_AcqBPMsSignalsParams):
 class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
     """."""
 
-    PINGERH_TRIGGER = "SI-01SA:TI-InjDpKckr"
-    PINGERV_TRIGGER = "SI-19C4:TI-PingV"
+    PINGERH_TRIGGER = 'SI-01SA:TI-InjDpKckr'
+    PINGERV_TRIGGER = 'SI-19C4:TI-PingV'
 
     def __init__(self, isonline=False):
         """."""
@@ -110,13 +114,10 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
             self,
             params=TbTDataParams(),
             target=self._do_measurement,
-            isonline=isonline
+            isonline=isonline,
         )
         _AcqBPMsSignals.__init__(
-            self,
-            params=self.params,
-            isonline=isonline,
-            ispost_mortem=False
+            self, params=self.params, isonline=isonline, ispost_mortem=False
         )
 
         self._meas_finished_ok = True
@@ -136,14 +137,14 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
     def create_devices(self):
         """."""
         _AcqBPMsSignals.create_devices(self)
-        self.devices["pingh"] = _PowerSupplyPU(
+        self.devices['pingh'] = _PowerSupplyPU(
             _PowerSupplyPU.DEVICES.SI_INJ_DPKCKR
         )
-        self.devices["trigpingh"] = _Trigger(self.PINGERH_TRIGGER)
-        self.devices["pingv"] = _PowerSupplyPU(
+        self.devices['trigpingh'] = _Trigger(self.PINGERH_TRIGGER)
+        self.devices['pingv'] = _PowerSupplyPU(
             _PowerSupplyPU.DEVICES.SI_PING_V
         )
-        self.devices["trigpingv"] = _Trigger(self.PINGERV_TRIGGER)
+        self.devices['trigpingv'] = _Trigger(self.PINGERV_TRIGGER)
 
     def get_timing_state(self):
         """."""
@@ -151,87 +152,87 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         state_dict = _AcqBPMsSignals.get_timing_state(self)
 
         # Pingers trigger timing state
-        trigs = self.devices["trigpingh"], self.devices["trigpingv"]
-        keys = "h", "v"
+        trigs = self.devices['trigpingh'], self.devices['trigpingv']
+        keys = 'h', 'v'
 
-        for key, trig in zip(keys, trigs) :
-            state_dict[f"trigping{key}_state"] = trig.state  # enable state
-            state_dict[f"trigping{key}_source"] = trig.source_str
-            state_dict[f"trigping{key}_delay_raw"] = trig.delay_raw
+        for key, trig in zip(keys, trigs):
+            state_dict[f'trigping{key}_state'] = trig.state  # enable state
+            state_dict[f'trigping{key}_source'] = trig.source_str
+            state_dict[f'trigping{key}_delay_raw'] = trig.delay_raw
 
         return state_dict
 
     def prepare_timing(self, state=None):
         """."""
-        print("Configuring BPMs timing...")
+        print('Configuring BPMs timing...')
         _AcqBPMsSignals.prepare_timing(self, state)  # BPM trigger timing
 
         state = dict() if state is None else state
-        print("Configuring magnets timing...")
+        print('Configuring magnets timing...')
         prms = self.params
         pingers2kick = prms.pingers2kick
-        trigpingh = self.devices["trigpingh"]
-        trigpingv = self.devices["trigpingv"]
+        trigpingh = self.devices['trigpingh']
+        trigpingv = self.devices['trigpingv']
 
-        if ("h" in pingers2kick) or (state.get("trigpingh_state", 0) == 1):
+        if ('h' in pingers2kick) or (state.get('trigpingh_state', 0) == 1):
             trigh_ok = trigpingh.cmd_enable(timeout=prms.timeout)
-            trigpingh.source = state.get("trigpingh_source", prms.timing_event)
-            dly = state.get("trigpingh_delay_raw", prms.trigpingh_delay_raw)
+            trigpingh.source = state.get('trigpingh_source', prms.timing_event)
+            dly = state.get('trigpingh_delay_raw', prms.trigpingh_delay_raw)
             if dly is not None:
                 trigpingh.delay_raw = dly
         else:
             trigh_ok = trigpingh.cmd_disable(timeout=prms.timeout)
-        print(f"\tpingh trigger configured: {trigh_ok}")
+        print(f'\tpingh trigger configured: {trigh_ok}')
 
-        if ("v" in pingers2kick) or (state.get("trigpingv_state", 0) == 1):
+        if ('v' in pingers2kick) or (state.get('trigpingv_state', 0) == 1):
             trigv_ok = trigpingv.cmd_enable(timeout=prms.timeout)
-            trigpingv.source = state.get("trigpingv_source", prms.timing_event)
-            dly = state.get("trigpingv_delay_raw", prms.trigpingv_delay_raw)
+            trigpingv.source = state.get('trigpingv_source', prms.timing_event)
+            dly = state.get('trigpingv_delay_raw', prms.trigpingv_delay_raw)
             if dly is not None:
                 trigpingv.delay_raw = dly
         else:
             trigv_ok = trigpingv.cmd_disable(timeout=prms.timeout)
-        print(f"\tpingv trigger configured: {trigv_ok}")
+        print(f'\tpingv trigger configured: {trigv_ok}')
 
         return trigh_ok and trigv_ok
 
     def get_magnets_strength(self):
         """."""
-        pingh_str = self.devices["pingh"].strength
-        pingv_str = self.devices["pingv"].strength
+        pingh_str = self.devices['pingh'].strength
+        pingv_str = self.devices['pingv'].strength
 
         return pingh_str, pingv_str
 
     def get_magnets_state(self):
         """."""
         state = dict()
-        pings = self.devices["pingh"], self.devices["pingv"]
-        keys = "h", "v"
+        pings = self.devices['pingh'], self.devices['pingv']
+        keys = 'h', 'v'
         pingh_str, pingv_str = self.get_magnets_strength()
         for key, ping in zip(keys, pings):
-            ping_str = pingh_str if key == "h" else pingv_str
-            state[f"ping{key}_pwr"] = ping.pwrstate
-            state[f"ping{key}_pulse"] = ping.pulse
-            state[f"ping{key}_strength"] = ping_str
-            state[f"ping{key}_voltage"] = ping.voltage
+            ping_str = pingh_str if key == 'h' else pingv_str
+            state[f'ping{key}_pwr'] = ping.pwrstate
+            state[f'ping{key}_pulse'] = ping.pulse
+            state[f'ping{key}_strength'] = ping_str
+            state[f'ping{key}_voltage'] = ping.voltage
         return state
 
     def set_magnets_state(self, state, wait_mon=True):
         """Set magnets strengths, pwr and pulse states."""
         timeout = self.params.magnets_timeout
-        pingh, pingv = self.devices["pingh"], self.devices["pingv"]
+        pingh, pingv = self.devices['pingh'], self.devices['pingv']
 
-        print("Setting magnets states...")
+        print('Setting magnets states...')
         pingh_ok, pingv_ok = True, True
         # make sure mags are on to set their strengths
-        if "h" in self.params.pingers2kick:
+        if 'h' in self.params.pingers2kick:
             pingh_ok = pingh.cmd_turn_on(timeout=timeout)
-        if "v" in self.params.pingers2kick:
+        if 'v' in self.params.pingers2kick:
             pingv_ok = pingv.cmd_turn_on(timeout=timeout)
 
         if not pingh_ok or not pingv_ok:
-            print("\tpingers could not be turned-on for setting strengths.")
-            print(f"\t\tpingh-on: {pingh_ok}; pingv_on: {pingv_ok}")
+            print('\tpingers could not be turned-on for setting strengths.')
+            print(f'\t\tpingh-on: {pingh_ok}; pingv_on: {pingv_ok}')
             return False
 
         # turn-off pulse before changing strengths
@@ -240,45 +241,45 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         pingv_ok = pingv.cmd_turn_off_pulse(timeout=timeout)
 
         if not pingh_ok or not pingv_ok:
-            msg = "\tpingers pulse-status could not be turned-off "
-            msg += "for securely setting the strengths."
+            msg = '\tpingers pulse-status could not be turned-off '
+            msg += 'for securely setting the strengths.'
             print(msg)
-            print(f"\t\tpingh pulse: {pingh_ok}; pingv pulse: {pingv_ok}")
+            print(f'\t\tpingh pulse: {pingh_ok}; pingv pulse: {pingv_ok}')
             return False
 
         pingh_ok, pingv_ok = self.set_magnets_strength(
-            hkick=state.get("pingh_strength", None),
-            vkick=state.get("pingv_strength", None),
-            wait_mon=wait_mon
+            hkick=state.get('pingh_strength', None),
+            vkick=state.get('pingv_strength', None),
+            wait_mon=wait_mon,
         )
 
         if not pingh_ok or not pingv_ok:
-            print("\tpingers strenghts could not be set.")
+            print('\tpingers strenghts could not be set.')
             return False
 
-        if not state.get("pingh_pwr", True):
+        if not state.get('pingh_pwr', True):
             pingh_ok = pingh.cmd_turn_off(timeout=self.params.magnets_timeout)
 
-        if not state.get("pingv_pwr", True):
+        if not state.get('pingv_pwr', True):
             pingv_ok = pingv.cmd_turn_off(timeout=self.params.magnets_timeout)
 
         if not pingh_ok or not pingv_ok:
-            print("\tfailed at setting magnets power-state")
+            print('\tfailed at setting magnets power-state')
             return False
 
-        if state.get("pingh_pulse", False):
+        if state.get('pingh_pulse', False):
             pingh_ok = pingh.cmd_turn_on_pulse(timeout)
         else:
             pingh_ok = pingh.cmd_turn_off_pulse(timeout)
         if not pingh_ok:
-            print("\tpingh pulse-status could not be set")
+            print('\tpingh pulse-status could not be set')
 
-        if state.get("pingv_pulse", False):
+        if state.get('pingv_pulse', False):
             pingv_ok = pingv.cmd_turn_on_pulse(timeout)
         else:
             pingv_ok = pingv.cmd_turn_off_pulse(timeout)
         if not pingv_ok:
-            print("\tpingv pulse-status could not be set")
+            print('\tpingv pulse-status could not be set')
 
         return pingh_ok and pingv_ok
 
@@ -286,17 +287,17 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         self, hkick=None, vkick=None, magnets_timeout=None, wait_mon=True
     ):
         """Set pingers strengths, check if was set & indicate which failed."""
-        pingh, pingv = self.devices["pingh"], self.devices["pingv"]
+        pingh, pingv = self.devices['pingh'], self.devices['pingv']
         pingh_ok, pingv_ok = True, True
 
         # first, strengths are only set. No waiting reaching the desired values
         # (i.e. timeout = 0)
         if hkick is not None:
-            print(f"\tSetting pingh strength to {hkick:.3f} mrad...")
+            print(f'\tSetting pingh strength to {hkick:.3f} mrad...')
             pingh.strength = hkick
 
         if vkick is not None:
-            print(f"\tSetting pingv strength to {vkick:.3f} mrad...")
+            print(f'\tSetting pingv strength to {vkick:.3f} mrad...')
             pingv.strength = vkick
 
         if not wait_mon:
@@ -309,7 +310,7 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         t0 = _time.time()
 
         if hkick is not None:
-            print("\t\twaiting pingh reach strength set")
+            print('\t\twaiting pingh reach strength set')
             pingh_ok = pingh.set_strength(
                 hkick,
                 tol=self.params.mags_strength_rtol * abs(hkick),
@@ -321,7 +322,7 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         magnets_timeout -= elapsed_time
 
         if vkick is not None:
-            print("\t\twaiting pingv reach strength set")
+            print('\t\twaiting pingv reach strength set')
             pingv_ok = pingv.set_strength(
                 vkick,
                 tol=self.params.mags_strength_rtol * abs(vkick),
@@ -331,38 +332,38 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
 
         bad_pingers = []
         if not pingh_ok:
-            bad_pingers.append("pingh")
+            bad_pingers.append('pingh')
         if not pingv_ok:
-            bad_pingers.append("pingv")
+            bad_pingers.append('pingv')
 
         if bad_pingers:
-            msg = "\tSome magnet strengths were not set.\n"
-            msg += f"\t\tBad pingers: {', '.join(bad_pingers)}"
+            msg = '\tSome magnet strengths were not set.\n'
+            msg += f'\t\tBad pingers: {", ".join(bad_pingers)}'
             print(msg)
 
-        print("\tStrengths all set.")
+        print('\tStrengths all set.')
         return pingh_ok, pingv_ok
 
     def prepare_magnets(self):
         """Create magnets state dict from params."""
-        print("Preparing magnets...")
+        print('Preparing magnets...')
         pingers2kick = self.params.pingers2kick
         state = dict()
-        if "h" in pingers2kick:
-            state["pingh_pwr"] = 1  # always make sure its on
-            state["pingh_pulse"] = 1
-            state["pingh_strength"] = self.params.hkick
+        if 'h' in pingers2kick:
+            state['pingh_pwr'] = 1  # always make sure its on
+            state['pingh_pulse'] = 1
+            state['pingh_strength'] = self.params.hkick
         else:
             # state["pingh_pwr"] = 0  # but will not be turning-off.
-            state["pingh_pulse"] = 0  # only changing pulse-sts
+            state['pingh_pulse'] = 0  # only changing pulse-sts
 
-        if "v" in pingers2kick:
-            state["pingv_pwr"] = 1
-            state["pingv_pulse"] = 1
-            state["pingv_strength"] = self.params.vkick
+        if 'v' in pingers2kick:
+            state['pingv_pwr'] = 1
+            state['pingv_pulse'] = 1
+            state['pingv_strength'] = self.params.vkick
         else:
             # state["pingv_pwr"] = 0
-            state["pingv_pulse"] = 0
+            state['pingv_pulse'] = 0
 
         return self.set_magnets_state(state)
 
@@ -373,83 +374,83 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
 
         timing_ok = self.prepare_timing()
         if not timing_ok:
-            print("Failed at configuring timing! Exiting.")
+            print('Failed at configuring timing! Exiting.')
             self._meas_finished_ok = False
             self._restore_and_exit(timing_state=init_timing_state)
 
-        print("Timing was succesfully configured.")
+        print('Timing was succesfully configured.')
 
         if self._stopevt.is_set():
-            print("Measurement stopped.")
+            print('Measurement stopped.')
             self._meas_finished_ok = False
             self._restore_and_exit(timing_state=init_timing_state)
 
         mags_ok = self.prepare_magnets()  # gets strengths from params
         if not mags_ok:
-            print("Failed at configuring magnets! Exiting.")
+            print('Failed at configuring magnets! Exiting.')
             self._meas_finished_ok = False
             self._restore_and_exit(init_timing_state, init_magnets_state)
 
-        print("Magnets were succesfully configured.")
+        print('Magnets were succesfully configured.')
 
         if self._stopevt.is_set():
-            print("Measurement stopped.")
+            print('Measurement stopped.')
             self._meas_finished_ok = False
             self._restore_and_exit(init_timing_state, init_magnets_state)
 
         try:
             self.acquire_data()
-            print("Acquisition was successful.")
+            print('Acquisition was successful.')
         except Exception as e:
             self._meas_finished_ok = False
-            print(f"An error occurred during acquisition: {e}")
+            print(f'An error occurred during acquisition: {e}')
             self._restore_and_exit(init_timing_state, init_magnets_state)
 
         if self.params.restore_init_state:
             self._restore_and_exit(init_timing_state, init_magnets_state)
 
-        print("Measurement finished.")
+        print('Measurement finished.')
 
     def acquire_data(self):
         """."""
-        curr0 = self.devices["currinfo"].current
+        curr0 = self.devices['currinfo'].current
         _AcqBPMsSignals.acquire_data(self)
-        self.data["current_before"] = curr0
+        self.data['current_before'] = curr0
 
     def get_data(self):
         """."""
         data = _AcqBPMsSignals.get_data(self)
-        data["magnets_state"] = self.get_magnets_state()
-        data["current_after"] = data.pop("stored_current")
-        data["init_magnets_state"] = self._init_magnets_state
-        data["init_timing_state"] = self._init_timing_state
+        data['magnets_state'] = self.get_magnets_state()
+        data['current_after'] = data.pop('stored_current')
+        data['init_magnets_state'] = self._init_magnets_state
+        data['init_timing_state'] = self._init_timing_state
         return data
 
     def update_initial_states(self):
         """."""
         if not self.connected:
-            raise RuntimeError("Not connected yet!")
+            raise RuntimeError('Not connected yet!')
         self._init_timing_state = self.get_timing_state()
         self._init_magnets_state = self.get_magnets_state()
 
     def _restore_and_exit(self, timing_state=None, magnets_state=None):
         """Restore timing and magnets state and exit the measurement."""
-        print("Restoring machine initial state.")
+        print('Restoring machine initial state.')
 
         if timing_state is not None:
             timing_ok = self.prepare_timing(timing_state)
-            print(f"\tTiming restored: {timing_ok}")
+            print(f'\tTiming restored: {timing_ok}')
 
         if magnets_state is not None:
             mags_ok = self.set_magnets_state(magnets_state, wait_mon=False)
             # no need to wait_mon if exiting anyways. wait_mon is critical to
             # prevent meas starting before magnets reach the required strentgh
-            print(f"\tMagnets restored: {mags_ok}")
+            print(f'\tMagnets restored: {mags_ok}')
 
     def check_machine_restored(self):
         """."""
         if self.ismeasuring:
-            print("Measurement not finished.")
+            print('Measurement not finished.')
             return False
 
         magnets_state = self.get_magnets_state()
@@ -457,8 +458,8 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
         mags = self._init_magnets_state == magnets_state
         timing = self._init_timing_state == timing_state
 
-        print(f"Magnets restored:\t{mags}")
-        print(f"Timing restored:\t{timing}")
+        print(f'Magnets restored:\t{mags}')
+        print(f'Timing restored:\t{timing}')
 
         return mags and timing
 
@@ -470,7 +471,7 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
 
         """
         if self.ismeasuring:
-            print("Measurment not finished.")
+            print('Measurment not finished.')
             return False
         return self._meas_finished_ok
 
@@ -481,34 +482,35 @@ class MeasureTbTData(_ThreadBaseClass, _AcqBPMsSignals):
     def get_default_fname(self):
         """."""
         prms = self.params
-        stg = "kickedbeam_data"
-        stg += f"_{prms.acq_rate}_rate_"
+        stg = 'kickedbeam_data'
+        stg += f'_{prms.acq_rate}_rate_'
 
         pingers2kick = prms.pingers2kick
         stg += (
-            f"hkick_{prms.hkick:.4f}_mrad_".replace(".", "p").replace("-", "m")
-            if "h" in pingers2kick
-            else "hkick_inactive_"
+            f'hkick_{prms.hkick:.4f}_mrad_'.replace('.', 'p').replace('-', 'm')
+            if 'h' in pingers2kick
+            else 'hkick_inactive_'
         )
         stg += (
-            f"vkick_{prms.vkick:.4f}_mrad_".replace(".", "p").replace("-", "m")
-            if "v" in pingers2kick
-            else "vkick_inactive_"
+            f'vkick_{prms.vkick:.4f}_mrad_'.replace('.', 'p').replace('-', 'm')
+            if 'v' in pingers2kick
+            else 'vkick_inactive_'
         )
-        tm = self.data["timestamp"]
-        fmt = "%Y-%m-%d-%H-%M-%S"
+        tm = self.data['timestamp']
+        fmt = '%Y-%m-%d-%H-%M-%S'
         tmstp = _datetime.datetime.fromtimestamp(tm).strftime(fmt)
-        stg += f"{tmstp}"
+        stg += f'{tmstp}'
         return stg
 
 
 class TbTDataAnalysis(MeasureTbTData):
     """."""
+
     PINGH_CALIBRATION = 1.5416651659146232  # pingers calibration factors
     PINGV_CALIBRATION = 1.02267573  # should be in the mags exc. curve
     SYNCH_TUNE = 0.004713  # check this
 
-    def __init__(self, filename="", isonline=False):
+    def __init__(self, filename='', isonline=False):
         """Analysis of linear optics using Turn-by-turn data."""
         super().__init__(isonline=isonline)
 
@@ -540,107 +542,95 @@ class TbTDataAnalysis(MeasureTbTData):
 
     def __str__(self):
         """."""
-        stg = ""
+        stg = ''
         data = self.data
         if not data:
             return stg
 
-        stg += "\n"
-        stg += "Measurement data:\n"
+        stg += '\n'
+        stg += 'Measurement data:\n'
 
-        ftmp = "{0:26s} = {1:9.6f}  {2:s}\n".format
-        stmp = "{0:26s} = {1:9}  {2:s}\n".format
-        dtmp = "{0:26s} = {1:9d}  {2:s}\n".format
-        gtmp = "{0:<15s} = {1:}  {2:}\n".format
+        ftmp = '{0:26s} = {1:9.6f}  {2:s}\n'.format
+        stmp = '{0:26s} = {1:9}  {2:s}\n'.format
+        dtmp = '{0:26s} = {1:9d}  {2:s}\n'.format
+        gtmp = '{0:<15s} = {1:}  {2:}\n'.format
 
-        stg += gtmp("timestamp", self.timestamp, "")  # TODO: convert tmstp
-        stg += "\n"
-        stg += "Storage Ring State\n"
-        stg += "\n"
+        stg += gtmp('timestamp', self.timestamp, '')  # TODO: convert tmstp
+        stg += '\n'
+        stg += 'Storage Ring State\n'
+        stg += '\n'
 
-        stg += ftmp("current_before", data["current_before"], "mA")
-        stg += ftmp("current_after", data["current_after"], "mA")
-        stg += ftmp("tunex", data["tunex"], "")
-        stg += ftmp("tuney", data["tuney"], "")
-        stg += stmp("tunex_enable", bool(data["tunex_enable"]), "")
-        stg += stmp("tuney_enable", bool(data["tuney_enable"]), "")
+        stg += ftmp('current_before', data['current_before'], 'mA')
+        stg += ftmp('current_after', data['current_after'], 'mA')
+        stg += ftmp('tunex', data['tunex'], '')
+        stg += ftmp('tuney', data['tuney'], '')
+        stg += stmp('tunex_enable', bool(data['tunex_enable']), '')
+        stg += stmp('tuney_enable', bool(data['tuney_enable']), '')
 
-        stg += "\n"
-        stg += "EVT state\n"
+        stg += '\n'
+        stg += 'EVT state\n'
 
-        stg += stmp("event_mode", data["timing_state"]["event_mode"], "")
+        stg += stmp('event_mode', data['timing_state']['event_mode'], '')
         stg += dtmp(
-            "event_delay_raw",
-            int(data["timing_state"]["event_delay_raw"]),
-            ""
+            'event_delay_raw', int(data['timing_state']['event_delay_raw']), ''
         )
-        stg += "\n"
-        stg += "BPMs state\n"
-        stg += "\n"
+        stg += '\n'
+        stg += 'BPMs state\n'
+        stg += '\n'
 
-        stg += stmp("acq_rate", data["acq_rate"], "")
-        stg += stmp("nrsamples_pre", data["nrsamples_pre"], "")
-        stg += stmp("nrsamples_post", data["nrsamples_post"], "")
-        stg += stmp("switching_mode", data["switching_mode"], "")
-        stg += stmp("switching_frequency", data["switching_frequency"], "")
+        stg += stmp('acq_rate', data['acq_rate'], '')
+        stg += stmp('nrsamples_pre', data['nrsamples_pre'], '')
+        stg += stmp('nrsamples_post', data['nrsamples_post'], '')
+        stg += stmp('switching_mode', data['switching_mode'], '')
+        stg += stmp('switching_frequency', data['switching_frequency'], '')
         stg += stmp(
-            "trigbpm_source", data["timing_state"]["trigbpm_source"], ""
+            'trigbpm_source', data['timing_state']['trigbpm_source'], ''
         )
         stg += dtmp(
-            "trigbpm_nrpulses",
-            data["timing_state"]["trigbpm_nrpulses"],
-            "",
+            'trigbpm_nrpulses', data['timing_state']['trigbpm_nrpulses'], ''
         )
         stg += dtmp(
-            "trigbpm_delay_raw",
-            int(data["timing_state"]["trigbpm_delay_raw"]),
-            ""
+            'trigbpm_delay_raw',
+            int(data['timing_state']['trigbpm_delay_raw']),
+            '',
         )
 
-        stg += "\n"
-        stg += "Pingers state\n"
-        stg += "\n"
+        stg += '\n'
+        stg += 'Pingers state\n'
+        stg += '\n'
 
         stg += stmp(
-            "trigpingh_state", data["timing_state"]["trigpingh_state"], ""
+            'trigpingh_state', data['timing_state']['trigpingh_state'], ''
         )
         stg += stmp(
-            "trigpingh_source",
-            data["timing_state"]["trigpingh_source"],
-            "",
+            'trigpingh_source', data['timing_state']['trigpingh_source'], ''
         )
         # stg += dtmp(
         #     "trigpingh_delay_raw",
         #     data["timing_state"]["trigpingh_delay_raw"],
         #     ""
         # )
-        stg += stmp("pingh_pwr", data["magnets_state"]["pingh_pwr"], "")
+        stg += stmp('pingh_pwr', data['magnets_state']['pingh_pwr'], '')
+
+        stg += stmp('pingh_pulse', data['magnets_state']['pingh_pulse'], '')
+        stg += ftmp('hkick', data['magnets_state']['pingh_strength'], 'mrad')
+        stg += '\n'
 
         stg += stmp(
-            "pingh_pulse", data["magnets_state"]["pingh_pulse"], ""
-        )
-        stg += ftmp("hkick", data["magnets_state"]["pingh_strength"], "mrad")
-        stg += "\n"
-
-        stg += stmp(
-            "trigpingv_state", data["timing_state"]["trigpingv_state"], ""
+            'trigpingv_state', data['timing_state']['trigpingv_state'], ''
         )
         stg += stmp(
-            "trigpingv_source",
-            data["timing_state"]["trigpingv_source"],
-            "",
+            'trigpingv_source', data['timing_state']['trigpingv_source'], ''
         )
         # stg += dtmp(
         #     "trigpingv_delay_raw",
         #     data["timing_state"]["trigpingv_delay_raw"],
         #     ""
         # )
-        stg += stmp("pingv_pwr", data["magnets_state"]["pingv_pwr"], "")
+        stg += stmp('pingv_pwr', data['magnets_state']['pingv_pwr'], '')
 
-        stg += stmp(
-            "pingv_pulse", data["magnets_state"]["pingv_pulse"], ""
-        )
-        stg += ftmp("vkick", data["magnets_state"]["pingv_strength"], "mrad")
+        stg += stmp('pingv_pulse', data['magnets_state']['pingv_pulse'], '')
+        stg += ftmp('vkick', data['magnets_state']['pingv_strength'], 'mrad')
 
         return stg
 
@@ -685,21 +675,21 @@ class TbTDataAnalysis(MeasureTbTData):
         self._fname = fname
 
         if keys:
-            print("The following keys were not used:")
-            print("     ", str(keys))
+            print('The following keys were not used:')
+            print('     ', str(keys))
 
         # make often used data attributes
         data = self.data
-        epoch_tmstp = data.get("timestamp", None)
+        epoch_tmstp = data.get('timestamp', None)
         timestamp = (
             _datetime.datetime.fromtimestamp(epoch_tmstp)
             if epoch_tmstp is not None
             else None
         )
         self.timestamp = timestamp
-        trajx = data.get("orbx", None).copy() * 1e-3
-        trajy = data.get("orby", None).copy() * 1e-3
-        trajsum = data.get("sumdata", None).copy()
+        trajx = data.get('orbx', None).copy() * 1e-3
+        trajy = data.get('orby', None).copy() * 1e-3
+        trajsum = data.get('sumdata', None).copy()
 
         if trajsum is not None:
             self.trajsum = trajsum
@@ -712,17 +702,17 @@ class TbTDataAnalysis(MeasureTbTData):
             trajy -= trajy.mean(axis=0)[None, :]
             self.trajy = trajy
 
-        self.nrsamples_pre = data.get("nrsamples_pre", None)
-        self.nrsamples_post = data.get("nrsamples_post", None)
-        self.tunex = data.get("tunex", None)
-        self.tuney = data.get("tuney", None)
-        self.acq_rate = data.get("acq_rate", None)
-        self.rf_freq = data.get("rf_frequency", None)
-        self.sampling_freq = data.get("sampling_frequency", None)
-        self.switching_freq = data.get("switching_frequency", None)
+        self.nrsamples_pre = data.get('nrsamples_pre', None)
+        self.nrsamples_post = data.get('nrsamples_post', None)
+        self.tunex = data.get('tunex', None)
+        self.tuney = data.get('tuney', None)
+        self.acq_rate = data.get('acq_rate', None)
+        self.rf_freq = data.get('rf_frequency', None)
+        self.sampling_freq = data.get('sampling_frequency', None)
+        self.switching_freq = data.get('switching_frequency', None)
 
     def linear_optics_analysis(
-        self, method="PCA", compare_meas2model=True, **kwargs
+        self, method='PCA', compare_meas2model=True, **kwargs
     ):
         """Linear optics (beta-beating & phase adv. errors) analysis.
 
@@ -731,44 +721,44 @@ class TbTDataAnalysis(MeasureTbTData):
         spatio-temporal modal analysis using Principal Components Analysis
         (PCA) and Independent Components Analysis (ICA).
         """
-        if method.lower() == "fitting":
+        if method.lower() == 'fitting':
             # TODO: avoid recalculating if already available
             self._harmonic_analysis(calc_optics=True, **kwargs)
             data = self.fitting_data
-        elif method.lower() == "pca":
+        elif method.lower() == 'pca':
             self._principal_components_analysis(calc_optics=True)
             data = self.pca_data
-        elif method.lower() == "ica":
+        elif method.lower() == 'ica':
             self._independent_components_analysis(calc_optics=True, **kwargs)
             data = self.ica_data
 
-        betay = data.get("betay", None)
-        betax = data.get("betax", None)
-        phasex = data.get("phasex", None)
-        phasey = data.get("phasey", None)
+        betay = data.get('betay', None)
+        betax = data.get('betax', None)
+        phasex = data.get('phasex', None)
+        phasey = data.get('phasey', None)
 
-        betax_model = self.model_optics.get("betax", None)
-        betay_model = self.model_optics.get("betay", None)
-        phasex_model = self.model_optics.get("phasex", None)
-        phasey_model = self.model_optics.get("phasey", None)
+        betax_model = self.model_optics.get('betax', None)
+        betay_model = self.model_optics.get('betay', None)
+        phasex_model = self.model_optics.get('phasex', None)
+        phasey_model = self.model_optics.get('phasey', None)
 
-        if betax is not None and "h" in self.params.pingers2kick:
+        if betax is not None and 'h' in self.params.pingers2kick:
             self.plot_betabeat_and_phase_error(
                 betax_model,
                 betax,
                 phasex_model,
                 phasex,
-                title=f"{method} Optics Analysis: betax & phasex",
+                title=f'{method} Optics Analysis: betax & phasex',
                 compare_meas2model=compare_meas2model,
                 bpms2use=self.bpms2use,
             )
-        if betay is not None and "v" in self.params.pingers2kick:
+        if betay is not None and 'v' in self.params.pingers2kick:
             self.plot_betabeat_and_phase_error(
                 betay_model,
                 betay,
                 phasey_model,
                 phasey,
-                title=f"{method} Optics Analysis: betay & phasey",
+                title=f'{method} Optics Analysis: betay & phasey',
                 compare_meas2model=compare_meas2model,
                 bpms2use=self.bpms2use,
             )
@@ -780,7 +770,7 @@ class TbTDataAnalysis(MeasureTbTData):
     # -------------------- plotting methods --------------------
 
     def plot_trajs_spectrum(
-        self, bpm_index=0, trajx=None, trajy=None, title=""
+        self, bpm_index=0, trajx=None, trajy=None, title=''
     ):
         """."""
         trajx = self.trajx if trajx is None else trajx
@@ -795,14 +785,14 @@ class TbTDataAnalysis(MeasureTbTData):
         axs[1].plot(tunesy, _np.abs(trajy_spec)[:, bpm_index])
 
         if not title:
-            title = "kicked beam trajectories spectrum \n"
-            title += f"kicks = ({self.params.hkick},{self.params.vkick}) mrad"
+            title = 'kicked beam trajectories spectrum \n'
+            title += f'kicks = ({self.params.hkick},{self.params.vkick}) mrad'
 
         axs[0].set_title(title)
 
-        axs[0].set_ylabel(r"$x$ [mm]")
-        axs[1].set_ylabel(r"$y$ [mm]")
-        axs[1].set_xlabel("tune")
+        axs[0].set_ylabel(r'$x$ [mm]')
+        axs[1].set_ylabel(r'$y$ [mm]')
+        axs[1].set_xlabel('tune')
         fig.tight_layout()
 
         return fig, axs
@@ -827,13 +817,13 @@ class TbTDataAnalysis(MeasureTbTData):
             fig, ax: matplotlib figure and axes
         """
         if self.fitting_data is None and compare_fit:
-            msg = "No fitting was performed yet."
-            msg += "Plotting measured data only."
+            msg = 'No fitting was performed yet.'
+            msg += 'Plotting measured data only.'
             print(msg)
             compare_fit = False
 
-        nr_pre = self.data["nrsamples_pre"]
-        nr_post = self.data["nrsamples_post"]
+        nr_pre = self.data['nrsamples_pre']
+        nr_post = self.data['nrsamples_post']
 
         if not timescale:
             nmax_x, nmax_y = int(1 / self.tunex), int(1 / self.tuney)
@@ -854,112 +844,112 @@ class TbTDataAnalysis(MeasureTbTData):
         trajsum = self.trajsum[:, bpm_index]
 
         if self._bpms_names is None:
-            self._bpms_names = SOFBFactory.create("SI").bpm_names
+            self._bpms_names = SOFBFactory.create('SI').bpm_names
 
         fig, ax = _mplt.subplots(1, 3, figsize=(15, 5))
         name = self._bpms_names[bpm_index]
         fig.suptitle(
-            f"{self.acq_rate.upper()} acq. at BPM {bpm_index:03d} ({name})"
+            f'{self.acq_rate.upper()} acq. at BPM {bpm_index:03d} ({name})'
         )
 
-        ax[0].set_title("horizontal trajectory")
-        ax[0].plot(trajx, "-", mfc="none", color="blue", label="acq.")
+        ax[0].set_title('horizontal trajectory')
+        ax[0].plot(trajx, '-', mfc='none', color='blue', label='acq.')
 
-        if compare_fit and "h" in self.params.pingers2kick:
-            fit = self.fitting_data["trajx_final_fit"]
-            res = self.fitting_data["fittingx_residue"]
+        if compare_fit and 'h' in self.params.pingers2kick:
+            fit = self.fitting_data['trajx_final_fit']
+            res = self.fitting_data['fittingx_residue']
             init, end = self.trajx_turns_slice
             ax[0].plot(
                 _np.arange(init, end + 1, 1),
                 fit[:, bpm_index],
-                "x-",
-                mfc="none",
-                color="blue",
-                label="fit",
+                'x-',
+                mfc='none',
+                color='blue',
+                label='fit',
             )
             ax[0].plot(
                 _np.arange(init, end + 1, 1),
                 res[:, bpm_index],
-                "x-",
-                mfc="none",
-                color="green",
-                label="residue",
+                'x-',
+                mfc='none',
+                color='green',
+                label='residue',
             )
             ax[0].legend()
         ax[0].set_xlim(slicex)
-        ax[0].set_ylabel("position [mm]")
+        ax[0].set_ylabel('position [mm]')
 
-        ax[1].set_title("vertical trajectory")
-        ax[1].plot(trajy, "-", mfc="none", color="red", label="acq.")
+        ax[1].set_title('vertical trajectory')
+        ax[1].plot(trajy, '-', mfc='none', color='red', label='acq.')
 
-        if compare_fit and "v" in self.params.pingers2kick:
-            fit = self.fitting_data["trajy_final_fit"]
-            res = self.fitting_data["fittingy_residue"]
+        if compare_fit and 'v' in self.params.pingers2kick:
+            fit = self.fitting_data['trajy_final_fit']
+            res = self.fitting_data['fittingy_residue']
             init, end = self.trajy_turns_slice
             ax[1].plot(
                 _np.arange(init, end + 1, 1),
                 fit[:, bpm_index],
-                "x-",
-                mfc="none",
-                color="red",
-                label="fit",
+                'x-',
+                mfc='none',
+                color='red',
+                label='fit',
             )
             ax[1].plot(
                 _np.arange(init, end + 1, 1),
                 res[:, bpm_index],
-                "x-",
-                mfc="none",
-                color="green",
-                label="residue",
+                'x-',
+                mfc='none',
+                color='green',
+                label='residue',
             )
             ax[1].legend()
         ax[1].set_xlim(slicey)
         ax[1].sharey(ax[0])
 
-        ax[2].set_title("BPM sum signal")
-        ax[2].plot(trajsum, "-", mfc="none", color="k")
+        ax[2].set_title('BPM sum signal')
+        ax[2].plot(trajsum, '-', mfc='none', color='k')
         ax[2].set_xlim(slicesum)
 
-        ax[2].set_ylabel("sum [counts]")
+        ax[2].set_ylabel('sum [counts]')
 
-        fig.supxlabel("turn index")
+        fig.supxlabel('turn index')
         fig.tight_layout()
         _mplt.show()
         return fig, ax
 
-    def plot_modal_analysis(self, method="PCA", **kwargs):
+    def plot_modal_analysis(self, method='PCA', **kwargs):
         """."""
         if self.pca_data is None:
             self._principal_components_analysis(calc_optics=False)
-        if method.lower() == "pca":
+        if method.lower() == 'pca':
             data = self.pca_data
-            u = data["source_signals"]
-        elif method.lower() == "ica":
+            u = data['source_signals']
+        elif method.lower() == 'ica':
             if self.ica_data is None:
                 self._independent_components_analysis(
                     calc_optics=False, **kwargs
                 )
             data = self.ica_data
-            u = data["betatron_temp_modes"]
+            u = data['betatron_temp_modes']
         else:
-            raise ValueError("Unknown modal analysis method.")
+            raise ValueError('Unknown modal analysis method.')
 
-        s = self.pca_data["singular_values"]
-        s_xidcs = self.pca_data["xidcs"]
-        s_yidcs = self.pca_data["yidcs"]
+        s = self.pca_data['singular_values']
+        s_xidcs = self.pca_data['xidcs']
+        s_yidcs = self.pca_data['yidcs']
 
-        xidcs = data["xidcs"]
-        yidcs = data["yidcs"]
+        xidcs = data['xidcs']
+        yidcs = data['yidcs']
 
-        sin_temp_modex = data["sin_temp_modex"]
-        sin_temp_modey = data["sin_temp_modey"]
-        cos_temp_modex = data["cos_temp_modex"]
-        cos_temp_modey = data["cos_temp_modey"]
+        sin_temp_modex = data['sin_temp_modex']
+        sin_temp_modey = data['sin_temp_modey']
+        cos_temp_modex = data['cos_temp_modex']
+        cos_temp_modey = data['cos_temp_modey']
 
-        sin_spatial_modex = data["sin_spatial_modex"]
-        sin_spatial_modey = data["sin_spatial_modey"]
-        cos_spatial_modex = data["cos_spatial_modex"]
-        cos_spatial_modey = data["cos_spatial_modey"]
+        sin_spatial_modex = data['sin_spatial_modex']
+        sin_spatial_modey = data['sin_spatial_modey']
+        cos_spatial_modex = data['cos_spatial_modex']
+        cos_spatial_modey = data['cos_spatial_modey']
 
         fig = _mplt.figure(figsize=(14, 12))
 
@@ -977,104 +967,115 @@ class TbTDataAnalysis(MeasureTbTData):
         spec1 = fig.add_subplot(gs[2, 1])
         spec2 = fig.add_subplot(gs[3, 1], sharex=spec1, sharey=spec1)
 
-        svals.plot(s, "o", color="k", mfc="none")
+        svals.plot(s, 'o', color='k', mfc='none')
         idx = _np.arange(len(s))
         sel = _np.array(s_xidcs)
         svals.plot(
-            idx[sel], s[sel], "o", color="b",
-            mfc="none", label="hor. signals singular values"
+            idx[sel],
+            s[sel],
+            'o',
+            color='b',
+            mfc='none',
+            label='hor. signals singular values',
         )
         sel = _np.array(s_yidcs)
         svals.plot(
-            idx[sel], s[sel], "o", color="r",
-            mfc="none", label='ver. signals singular values')
-        svals.set_title("singular values spectrum")
-        svals.set_yscale("log")
+            idx[sel],
+            s[sel],
+            'o',
+            color='r',
+            mfc='none',
+            label='ver. signals singular values',
+        )
+        svals.set_title('singular values spectrum')
+        svals.set_yscale('log')
         svals.legend()
 
         variance = _np.cumsum(s) / _np.sum(s)
-        var.plot(variance, "o", color="k", mfc="none")
+        var.plot(variance, 'o', color='k', mfc='none')
         idx = _np.arange(len(variance))
         sel = _np.array(xidcs)
-        var.plot(idx[sel], variance[sel], "o", color="b", mfc="none")
+        var.plot(idx[sel], variance[sel], 'o', color='b', mfc='none')
 
         sel = _np.array(yidcs)
-        var.plot(idx[sel], variance[sel], "o", color="r", mfc="none")
+        var.plot(idx[sel], variance[sel], 'o', color='r', mfc='none')
 
-        var.set_title("explained variance")
-        var.set_xlabel("rank")
+        var.set_title('explained variance')
+        var.set_xlabel('rank')
 
-        source1.plot(sin_temp_modex, label="hor. sin mode")
-        source1.plot(cos_temp_modex, label="hor. cos mode")
-        source1.set_title("temporal modes - hor. source signals")
-        source1.set_xlabel("turns index")
+        source1.plot(sin_temp_modex, label='hor. sin mode')
+        source1.plot(cos_temp_modex, label='hor. cos mode')
+        source1.set_title('temporal modes - hor. source signals')
+        source1.set_xlabel('turns index')
         source1.legend()
 
-        source2.plot(sin_temp_modey, label="ver. sin mode")
-        source2.plot(cos_temp_modey, label="ver. cos mode")
-        source2.set_title("temporal modes - ver. source signals")
-        source2.set_xlabel("turns index")
+        source2.plot(sin_temp_modey, label='ver. sin mode')
+        source2.plot(cos_temp_modey, label='ver. cos mode')
+        source2.set_title('temporal modes - ver. source signals')
+        source2.set_xlabel('turns index')
         source2.legend()
 
-        spatial1.plot(cos_spatial_modex, label="hor. cos mode")
-        spatial1.plot(sin_spatial_modex, label="hor. sin mode")
-        spatial1.set_title("spatial modes - hor. source signals")
-        spatial1.set_xlabel("BPMs index (H/V)")
+        spatial1.plot(cos_spatial_modex, label='hor. cos mode')
+        spatial1.plot(sin_spatial_modex, label='hor. sin mode')
+        spatial1.set_title('spatial modes - hor. source signals')
+        spatial1.set_xlabel('BPMs index (H/V)')
         spatial1.legend()
 
-        spatial2.plot(cos_spatial_modey, label="ver. cos mode")
-        spatial2.plot(sin_spatial_modey, label="ver. sin mode")
-        spatial2.set_title("spatial modes - ver. source signals")
-        spatial2.set_xlabel("BPMs index (H/V)")
+        spatial2.plot(cos_spatial_modey, label='ver. cos mode')
+        spatial2.plot(sin_spatial_modey, label='ver. sin mode')
+        spatial2.set_title('spatial modes - ver. source signals')
+        spatial2.set_xlabel('BPMs index (H/V)')
         spatial2.legend()
 
         freq, fourier = _np.fft.rfftfreq(n=u.shape[0]), _np.fft.rfft(u, axis=0)
 
         specx = _np.abs(fourier)[:, _np.array(xidcs)]
         spec1.plot(
-            freq, specx[:, 0], "o-", color="b",
-            mfc="none", label="hor. cos mode"
+            freq,
+            specx[:, 0],
+            'o-',
+            color='b',
+            mfc='none',
+            label='hor. cos mode',
         )
-        spec1.plot(
-            freq, specx[:, 1], "x-", color="b",
-            label="hor. sin mode"
-        )
-        spec1.set_title("temporal modes spectrum - hor. source signals")
-        spec1.set_xlabel("fractional tune")
+        spec1.plot(freq, specx[:, 1], 'x-', color='b', label='hor. sin mode')
+        spec1.set_title('temporal modes spectrum - hor. source signals')
+        spec1.set_xlabel('fractional tune')
         spec1.legend()
         peak_idx = _np.argmax(specx[:, 0])
         peak_val = specx[peak_idx, 0]
         peak_freq = freq[peak_idx]
         spec1.annotate(
-            f"hor. tune = {peak_freq:.4f}",
+            f'hor. tune = {peak_freq:.4f}',
             xy=(peak_freq, peak_val),
             xytext=(peak_freq + 0.05, 0.9 * peak_val),
-            arrowprops=dict(arrowstyle="->", color="k"),
-            bbox=dict(boxstyle="round,pad=0.2", fc="w", ec="k", lw=0.5),
+            arrowprops=dict(arrowstyle='->', color='k'),
+            bbox=dict(boxstyle='round,pad=0.2', fc='w', ec='k', lw=0.5),
             fontsize=10,
         )
 
         specy = _np.abs(fourier)[:, _np.array(yidcs)]
         spec2.plot(
-            freq, specy[:, 0], "o-", color="r",
-            mfc="none", label="ver. cos mode",
+            freq,
+            specy[:, 0],
+            'o-',
+            color='r',
+            mfc='none',
+            label='ver. cos mode',
         )
-        spec2.plot(
-            freq, specy[:, 1], "x-", color="r",
-            label="ver. sin mode"
-        )
-        spec2.set_title("temporal modes spectrum - ver. source signals")
-        spec2.set_xlabel("fractional tune")
+        spec2.plot(freq, specy[:, 1], 'x-', color='r', label='ver. sin mode')
+        spec2.set_title('temporal modes spectrum - ver. source signals')
+        spec2.set_xlabel('fractional tune')
         spec2.legend()
         peak_idx = _np.argmax(specy[:, 0])
         peak_val = specy[peak_idx, 0]
         peak_freq = freq[peak_idx]
         spec2.annotate(
-            f"ver. tune = {peak_freq:.4f}",
+            f'ver. tune = {peak_freq:.4f}',
             xy=(peak_freq, peak_val),
             xytext=(peak_freq + 0.05, 0.9 * peak_val),
-            arrowprops=dict(arrowstyle="->", color="k"),
-            bbox=dict(boxstyle="round,pad=0.2", fc="w", ec="k", lw=0.5),
+            arrowprops=dict(arrowstyle='->', color='k'),
+            bbox=dict(boxstyle='round,pad=0.2', fc='w', ec='k', lw=0.5),
             fontsize=10,
         )
         _mplt.tight_layout()
@@ -1106,19 +1107,19 @@ class TbTDataAnalysis(MeasureTbTData):
             turns. Defaults to 0.
         """
         for pinger in self.params.pingers2kick:
-            label = "x" if "h" in pinger else "y"
+            label = 'x' if 'h' in pinger else 'y'
             _mplt.figure()
-            along = "BPMs" if not axis else "Turns"
-            _mplt.title(f"RMS fitting residue along {along}")
+            along = 'BPMs' if not axis else 'Turns'
+            _mplt.title(f'RMS fitting residue along {along}')
             _mplt.plot(
-                self.fitting_data["fitting" + label + "_residue"].std(
+                self.fitting_data['fitting' + label + '_residue'].std(
                     axis=axis
                 ),
-                "o-",
-                mfc="none",
+                'o-',
+                mfc='none',
             )
-            _mplt.xlabel(f"{along} index")
-            _mplt.ylabel("residue [mm]")
+            _mplt.xlabel(f'{along} index')
+            _mplt.ylabel('residue [mm]')
 
     def plot_betabeat_and_phase_error(
         self,
@@ -1149,14 +1150,14 @@ class TbTDataAnalysis(MeasureTbTData):
         if title is not None:
             fig.suptitle(title)
         else:
-            fig.suptitle("beta and phase")
+            fig.suptitle('beta and phase')
 
         # Beta plots
         if compare_meas2model:
             ax_beta = axs[0, 0]
-            ax_beta.plot(beta_model, "o-", label="Model", mfc="none")
-            ax_beta.plot(beta_meas, "o--", label="Meas", mfc="none")
-            ax_beta.set_ylabel("beta function")
+            ax_beta.plot(beta_model, 'o-', label='Model', mfc='none')
+            ax_beta.plot(beta_meas, 'o--', label='Meas', mfc='none')
+            ax_beta.set_ylabel('beta function')
             ax_beta.legend()
 
         # Beta beating plot
@@ -1165,11 +1166,11 @@ class TbTDataAnalysis(MeasureTbTData):
         beta_beat *= 100  # [%]
         ax_beat.plot(
             beta_beat,
-            "o-",
-            label=f"rms beat = {_np.nanstd(beta_beat):.2f} %",
-            mfc="none",
+            'o-',
+            label=f'rms beat = {_np.nanstd(beta_beat):.2f} %',
+            mfc='none',
         )
-        ax_beat.set_ylabel("beta beating [%]")
+        ax_beat.set_ylabel('beta beating [%]')
         ax_beat.legend()
 
         # Phase advance plot
@@ -1178,24 +1179,21 @@ class TbTDataAnalysis(MeasureTbTData):
             meas_phase_advance = _np.abs(_np.diff(phase_meas))
 
             ax_phase = axs[1, 0]
-            ax_phase.plot(model_phase_advance, "o-", label="Model", mfc="none")
-            ax_phase.plot(meas_phase_advance, "o--", label="Meas", mfc="none")
-            ax_phase.set_ylabel("BPMs phase advance [rad]")
+            ax_phase.plot(model_phase_advance, 'o-', label='Model', mfc='none')
+            ax_phase.plot(meas_phase_advance, 'o--', label='Meas', mfc='none')
+            ax_phase.set_ylabel('BPMs phase advance [rad]')
             ax_phase.legend()
 
         # Phase advance error plot
         ax_phase_err = axs[1, 1] if compare_meas2model else axs[1]
         ph_err = model_phase_advance - meas_phase_advance
         ax_phase_err.plot(
-            ph_err,
-            "o-",
-            label=f"rms err={_np.nanstd(ph_err):.2f}",
-            mfc="none",
+            ph_err, 'o-', label=f'rms err={_np.nanstd(ph_err):.2f}', mfc='none'
         )
-        ax_phase_err.set_ylabel("BPMs phase advance error [rad]")
+        ax_phase_err.set_ylabel('BPMs phase advance error [rad]')
         ax_phase_err.legend()
 
-        fig.supxlabel("BPM index")
+        fig.supxlabel('BPM index')
         fig.tight_layout()
         _mplt.show()
 
@@ -1242,14 +1240,14 @@ class TbTDataAnalysis(MeasureTbTData):
 
         fitting_data = dict()
         for pinger in self.params.pingers2kick:
-            if pinger == "h":
+            if pinger == 'h':
                 from_turn2turn = self.trajx_turns_slice
                 turns_slice = slice(
                     from_turn2turn[0], from_turn2turn[1] + 1, 1
                 )
                 traj = self.trajx[turns_slice, :].copy()
                 tune = tunex
-                label = "x"
+                label = 'x'
             else:
                 from_turn2turn = self.trajy_turns_slice
                 turns_slice = slice(
@@ -1257,7 +1255,7 @@ class TbTDataAnalysis(MeasureTbTData):
                 )
                 traj = self.trajy[turns_slice, :].copy()
                 tune = tuney
-                label = "y"
+                label = 'y'
 
             # TODO: adapt turns selection to grant integer nr of cycles
             nbpms = traj.shape[-1]
@@ -1291,15 +1289,15 @@ class TbTDataAnalysis(MeasureTbTData):
             residue = traj - final_fit
 
             # store fitting data
-            fitting_data["tune" + label] = tune
-            fitting_data["amp" + label] = amps
-            fitting_data["phase" + label] = phases_fit
-            fitting_data["tune_err" + label] = params_error[0]
-            fitting_data["amp" + label + "_err"] = params_error[1 : nbpms + 1]
-            fitting_data["phase" + label + "_err"] = params_error[-nbpms:]
-            fitting_data["traj" + label + "_init_fit"] = initial_fit
-            fitting_data["traj" + label + "_final_fit"] = final_fit
-            fitting_data["fitting" + label + "_residue"] = residue
+            fitting_data['tune' + label] = tune
+            fitting_data['amp' + label] = amps
+            fitting_data['phase' + label] = phases_fit
+            fitting_data['tune_err' + label] = params_error[0]
+            fitting_data['amp' + label + '_err'] = params_error[1 : nbpms + 1]
+            fitting_data['phase' + label + '_err'] = params_error[-nbpms:]
+            fitting_data['traj' + label + '_init_fit'] = initial_fit
+            fitting_data['traj' + label + '_final_fit'] = final_fit
+            fitting_data['fitting' + label + '_residue'] = residue
 
             if not calc_optics:
                 self.fitting_data = fitting_data
@@ -1308,13 +1306,13 @@ class TbTDataAnalysis(MeasureTbTData):
             if self.model_optics is None:
                 self._get_nominal_optics(tunes=(tunex + 49.0, tuney + 14.0))
 
-            beta_model = self.model_optics["beta" + label]
+            beta_model = self.model_optics['beta' + label]
 
             # fit beta-function & action from fitted amplitudes & nominal beta
             beta_fit, action = self.calc_beta_and_action(amps, beta_model)
-            fitting_data["beta" + label] = beta_fit
+            fitting_data['beta' + label] = beta_fit
             # TODO: propagate amplitude errors to beta errors
-            fitting_data["action" + label] = action
+            fitting_data['action' + label] = action
             # TODO: propagate amplitude errors to action error
 
         self.fitting_data = fitting_data
@@ -1407,12 +1405,10 @@ class TbTDataAnalysis(MeasureTbTData):
         # spatial modes are used for calc. optics
         # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
         sinx_idx, cosx_idx = self._identify_sin_cos_modes(
-            sources=xtemp_modes,
-            plane="hor",
+            sources=xtemp_modes, plane='hor'
         )
         siny_idx, cosy_idx = self._identify_sin_cos_modes(
-            sources=ytemp_modes,
-            plane="ver",
+            sources=ytemp_modes, plane='ver'
         )
 
         sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
@@ -1425,19 +1421,19 @@ class TbTDataAnalysis(MeasureTbTData):
         sin_spatial_modey = yspatial_modes[:, cosy_idx]
         cos_spatial_modey = yspatial_modes[:, siny_idx]
 
-        pca_data["singular_values"] = svals
-        pca_data["source_signals"] = signals
-        pca_data["mixing_matrix"] = mixing_matrix
-        pca_data["xidcs"] = xidcs
-        pca_data["yidcs"] = yidcs
-        pca_data["sin_spatial_modex"] = sin_spatial_modex
-        pca_data["cos_spatial_modex"] = cos_spatial_modex
-        pca_data["sin_temp_modex"] = sin_temp_modex
-        pca_data["cos_temp_modex"] = cos_temp_modex
-        pca_data["sin_spatial_modey"] = sin_spatial_modey
-        pca_data["cos_spatial_modey"] = cos_spatial_modey
-        pca_data["sin_temp_modey"] = sin_temp_modey
-        pca_data["cos_temp_modey"] = cos_temp_modey
+        pca_data['singular_values'] = svals
+        pca_data['source_signals'] = signals
+        pca_data['mixing_matrix'] = mixing_matrix
+        pca_data['xidcs'] = xidcs
+        pca_data['yidcs'] = yidcs
+        pca_data['sin_spatial_modex'] = sin_spatial_modex
+        pca_data['cos_spatial_modex'] = cos_spatial_modex
+        pca_data['sin_temp_modex'] = sin_temp_modex
+        pca_data['cos_temp_modex'] = cos_temp_modex
+        pca_data['sin_spatial_modey'] = sin_spatial_modey
+        pca_data['cos_spatial_modey'] = cos_spatial_modey
+        pca_data['sin_temp_modey'] = sin_temp_modey
+        pca_data['cos_temp_modey'] = cos_temp_modey
 
         if not calc_optics:
             self.pca_data = pca_data
@@ -1447,8 +1443,8 @@ class TbTDataAnalysis(MeasureTbTData):
             tunes = self.tunex + 49.0, self.tuney + 14.0
             self._get_nominal_optics(tunes)
 
-        betax_model = self.model_optics["betax"]
-        betay_model = self.model_optics["betay"]
+        betax_model = self.model_optics['betax']
+        betay_model = self.model_optics['betay']
 
         # calculate beta function & phase from spatial betatron modes
         betax, phasex = self.get_beta_and_phase_from_betatron_modes(
@@ -1480,23 +1476,20 @@ class TbTDataAnalysis(MeasureTbTData):
         phasey_error *= _np.sqrt(betay_model.mean() / 2 / betay_model)
         betay_error = 2 * betay_model * phasey_error
 
-        pca_data["betax"] = betax
-        pca_data["betay"] = betay
-        pca_data["phasex"] = phasex
-        pca_data["phasey"] = phasey
-        pca_data["snrx"] = snrx
-        pca_data["snry"] = snry
-        pca_data["betax_err"] = betax_error
-        pca_data["betay_err"] = betay_error
-        pca_data["phasex_err"] = phasex_error
-        pca_data["phasey_err"] = phasey_error
+        pca_data['betax'] = betax
+        pca_data['betay'] = betay
+        pca_data['phasex'] = phasex
+        pca_data['phasey'] = phasey
+        pca_data['snrx'] = snrx
+        pca_data['snry'] = snry
+        pca_data['betax_err'] = betax_error
+        pca_data['betay_err'] = betay_error
+        pca_data['phasex_err'] = phasex_error
+        pca_data['phasey_err'] = phasey_error
         self.pca_data = pca_data
 
     def _independent_components_analysis(
-        self,
-        n_components=4,
-        calc_optics=True,
-        **kwargs
+        self, n_components=4, calc_optics=True, **kwargs
     ):
         r"""Peforms Independent Components Analysis (ICA).
 
@@ -1609,10 +1602,10 @@ class TbTDataAnalysis(MeasureTbTData):
         # spatial modes are used for calc. optics
         # as in Xiaobiao's book , eqs. 5.31-5.32 (PCA), 5.55 (ICA)
         sinx_idx, cosx_idx = self._identify_sin_cos_modes(
-            sources=xtemp_modes, plane="hor",
+            sources=xtemp_modes, plane='hor'
         )
         siny_idx, cosy_idx = self._identify_sin_cos_modes(
-            sources=ytemp_modes, plane="ver",
+            sources=ytemp_modes, plane='ver'
         )
 
         sin_temp_modex = xtemp_modes[:, sinx_idx]  # cos/sin spatial mode
@@ -1625,20 +1618,20 @@ class TbTDataAnalysis(MeasureTbTData):
         sin_spatial_modey = yspatial_modes[:, cosy_idx]
         cos_spatial_modey = yspatial_modes[:, siny_idx]
 
-        ica_data["source_signals"] = signals
-        ica_data["mixing_matrix"] = mixing_matrix
-        ica_data["betatron_temp_modes"] = betatron_temp_modes
-        ica_data["betatron_spatial_modes"] = betatron_spatial_modes
-        ica_data["xidcs"] = xidcs
-        ica_data["yidcs"] = yidcs
-        ica_data["sin_spatial_modex"] = sin_spatial_modex
-        ica_data["cos_spatial_modex"] = cos_spatial_modex
-        ica_data["sin_temp_modex"] = sin_temp_modex
-        ica_data["cos_temp_modex"] = cos_temp_modex
-        ica_data["sin_spatial_modey"] = sin_spatial_modey
-        ica_data["cos_spatial_modey"] = cos_spatial_modey
-        ica_data["sin_temp_modey"] = sin_temp_modey
-        ica_data["cos_temp_modey"] = cos_temp_modey
+        ica_data['source_signals'] = signals
+        ica_data['mixing_matrix'] = mixing_matrix
+        ica_data['betatron_temp_modes'] = betatron_temp_modes
+        ica_data['betatron_spatial_modes'] = betatron_spatial_modes
+        ica_data['xidcs'] = xidcs
+        ica_data['yidcs'] = yidcs
+        ica_data['sin_spatial_modex'] = sin_spatial_modex
+        ica_data['cos_spatial_modex'] = cos_spatial_modex
+        ica_data['sin_temp_modex'] = sin_temp_modex
+        ica_data['cos_temp_modex'] = cos_temp_modex
+        ica_data['sin_spatial_modey'] = sin_spatial_modey
+        ica_data['cos_spatial_modey'] = cos_spatial_modey
+        ica_data['sin_temp_modey'] = sin_temp_modey
+        ica_data['cos_temp_modey'] = cos_temp_modey
 
         if not calc_optics:
             self.ica_data = ica_data
@@ -1648,8 +1641,8 @@ class TbTDataAnalysis(MeasureTbTData):
             tunes = self.tunex + 49.0, self.tuney + 14.0
             self._get_nominal_optics(tunes)
 
-        betax_model = self.model_optics["betax"]
-        betay_model = self.model_optics["betay"]
+        betax_model = self.model_optics['betax']
+        betay_model = self.model_optics['betay']
 
         # calculate beta function & phase from spatial betatron modes
         betax, phasex = self.get_beta_and_phase_from_betatron_modes(
@@ -1660,10 +1653,10 @@ class TbTDataAnalysis(MeasureTbTData):
         )
 
         # save results
-        ica_data["betax"] = betax
-        ica_data["betay"] = betay
-        ica_data["phasex"] = phasex
-        ica_data["phasey"] = phasey
+        ica_data['betax'] = betax
+        ica_data['betay'] = betay
+        ica_data['phasex'] = phasex
+        ica_data['phasey'] = phasey
         # TODO: error bars can be calculated similarly to PCA's case
         # however, variance is not explictly available as singular values
         # it must be extracted from the spatial modes.
@@ -1698,16 +1691,16 @@ class TbTDataAnalysis(MeasureTbTData):
         yidcs = _np.argwhere(idcs).squeeze()
         return xidcs, yidcs
 
-    def _identify_sin_cos_modes(self, sources=None, plane="hor"):
+    def _identify_sin_cos_modes(self, sources=None, plane='hor'):
         """Identify which TEMPORAl modes are sin/cos modes."""
-        if plane.lower() == "hor":
+        if plane.lower() == 'hor':
             init, fin = self.trajx_turns_slice
             tune = self.tunex
         else:
             init, fin = self.trajy_turns_slice
             tune = self.tuney
 
-        n = _np.arange(fin-init)
+        n = _np.arange(fin - init)
         sin = _np.sin(2 * _np.pi * tune * n)[:, None]
         cos = _np.cos(2 * _np.pi * tune * n)[:, None]
         ref = _np.concatenate((sin, cos), axis=1)
@@ -1720,8 +1713,8 @@ class TbTDataAnalysis(MeasureTbTData):
     def _guess_tune_from_dft(self):
         """."""
         tune_guesses = list()
-        for plane in "xy":
-            traj = self.trajx if plane == "x" else self.trajy
+        for plane in 'xy':
+            traj = self.trajx if plane == 'x' else self.trajy
             traj_dft, tune = self.calc_normalized_dft(traj, fs=1, axis=0)
             tunes = tune[:, None] * _np.ones(traj.shape[-1])[None, :]
             peak_idcs = _np.abs(traj_dft).argmax(axis=0)
@@ -1755,7 +1748,7 @@ class TbTDataAnalysis(MeasureTbTData):
         tune = args[0]
         amps = _np.array(args[1 : nbpms + 1])
         phases = _np.array(args[-nbpms:])
-        x = n.reshape((-1, nbpms), order="F")
+        x = n.reshape((-1, nbpms), order='F')
         wr = 2 * _np.pi * tune
         mod = amps[None, :] * _np.sin(wr * x + phases[None, :])
         if return_ravel:
@@ -1856,21 +1849,21 @@ class TbTDataAnalysis(MeasureTbTData):
             model.vchamber_on = False
 
             if tunes is not None:
-                tunecorr = _TuneCorr(model, acc="SI")
+                tunecorr = _TuneCorr(model, acc='SI')
                 tunecorr.correct_parameters(goal_parameters=tunes)
 
             chroms = (3.8, 3.1) if chroms is None else chroms
-            chromcorr = _ChromCorr(model, acc="SI")
+            chromcorr = _ChromCorr(model, acc='SI')
             chromcorr.correct_parameters(goal_parameters=chroms)
 
             famdata = _si.get_family_data(model)
             # TODO: add also EdTeng optics calculations
             twiss, *_ = _pa.optics.calc_twiss(
-                accelerator=model, indices="open"
+                accelerator=model, indices='open'
             )
-            bpms_idcs = _pa.lattice.flatten(famdata["BPM"]["index"])
-            model_optics["betax"] = twiss.betax[bpms_idcs]
-            model_optics["phasex"] = twiss.mux[bpms_idcs]
-            model_optics["betay"] = twiss.betay[bpms_idcs]
-            model_optics["phasey"] = twiss.muy[bpms_idcs]
+            bpms_idcs = _pa.lattice.flatten(famdata['BPM']['index'])
+            model_optics['betax'] = twiss.betax[bpms_idcs]
+            model_optics['phasex'] = twiss.mux[bpms_idcs]
+            model_optics['betay'] = twiss.betay[bpms_idcs]
+            model_optics['phasey'] = twiss.muy[bpms_idcs]
             self.model_optics = model_optics
